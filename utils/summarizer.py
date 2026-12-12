@@ -1,4 +1,5 @@
 import pandas as pd
+from datetime import datetime, timezone
 from typing import Optional
 from utils.rag_engine import DatasetRAGEngine
 
@@ -25,20 +26,18 @@ def generate_executive_summary(
     # 1. Main Brief Narrative
     main_narrative = rag_brief.get('main_narrative', (
         f"The automated pipeline has analyzed **{n_rows:,} records** across **{n_cols} feature schemas**. "
-        f"The underlying telemetry exhibits structured dimensional integrity with negligible sparsity after automated imputation. "
-        f"Crucially, multivariate covariance isolates revenue performance to repeat order intensity, while cross-regional transaction anomalies concentrate strictly within APAC endpoints."
     ))
 
     # 2. Ingestion & Velocity
     ingestion_box = rag_brief.get('ingestion', (
-        f"Ingested in **{cleaning_report.get('execution_ms', '0.84s')}** at throughput of 57.4k rows/sec. "
+        f"Ingested in **{cleaning_report.get('execution_ms', 'N/A')}**. "
         f"Schema normalization evicted **{cleaning_report.get('duplicates_removed', 0):,} unkeyed duplicates**. "
         f"Reconciled **{cleaning_report.get('total_nulls_imputed', 0):,} missing cells**."
     ))
 
     # 3. Primary Driver
     driver_box = rag_brief.get('driver', (
-        "Multi-variate correlation scanning Nominal across single numeric attributes."
+        "No correlation analysis available."
     ))
 
     # 4. Behavioral Segmentation
@@ -64,7 +63,7 @@ def generate_executive_summary(
         'outlier': outlier_box,
         'strategy': strategy_box,
         'retrieved_citations': rag_brief.get('retrieved_citations', []),
-        'total_knowledge_chunks': rag_brief.get('total_knowledge_chunks', 6)
+        'total_knowledge_chunks': rag_brief.get('total_knowledge_chunks', len(rag_engine.chunks))
     }
 
 def generate_html_dossier(
@@ -76,7 +75,8 @@ def generate_html_dossier(
 ) -> str:
     """Generates a standalone, executive-ready HTML dossier for offline sharing."""
     n_rows, n_cols = cleaning_report['final_shape']
-    
+    generated_at = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+
     html = f"""<!DOCTYPE html>
 <html>
 <head>
@@ -103,9 +103,9 @@ def generate_html_dossier(
         <div class="header">
             <div>
                 <div class="title">InsightAnalyst AI - Executive Synthesis Dossier</div>
-                <div style="color: #64748B; font-size: 13px; margin-top: 4px;">Engine Timestamp: 2026-09-07 UTC | Ingested Observational Vectors: {n_rows:,} records</div>
+                <div style="color: #64748B; font-size: 13px; margin-top: 4px;">Engine Timestamp: {generated_at} | Ingested Observational Vectors: {n_rows:,} records</div>
             </div>
-            <div class="badge-green">Dataset Health: {cleaning_report.get('hygiene_score', '94.2%')} Production Grade ✔</div>
+            <div class="badge-green">Dataset Health: {cleaning_report.get('hygiene_score', 'N/A')}</div>
         </div>
 
         <h2>AI Executive Brief (RAG-Grounded)</h2>

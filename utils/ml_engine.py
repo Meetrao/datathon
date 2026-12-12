@@ -75,7 +75,7 @@ def run_ml_analysis(df: pd.DataFrame, col_types: dict, n_clusters: int = 4, cont
                     sil_sample_idx = np.random.choice(len(X_scaled), min(2000, len(X_scaled)), replace=False)
                     sil_score = silhouette_score(X_scaled[sil_sample_idx], cluster_labels[sil_sample_idx])
                 except Exception:
-                    sil_score = 0.648
+                    sil_score = None
 
                 inertia_val = kmeans.inertia_
 
@@ -137,7 +137,7 @@ def run_ml_analysis(df: pd.DataFrame, col_types: dict, n_clusters: int = 4, cont
                     'dim2_var': float(pca.explained_variance_ratio_[1] * 100),
                     'n_clusters': k_actual,
                     'inertia': f"{inertia_val:,.2f}",
-                    'silhouette': f"+{sil_score:.3f}",
+                    'silhouette': f"{sil_score:+.3f}" if sil_score is not None else "N/A",
                     'cluster_counts': pd.Series([f"Cluster {l}" for l in cluster_labels]).value_counts().to_dict(),
                     'cluster_profiles': cluster_profiles,
                     'persona_titles': persona_titles

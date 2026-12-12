@@ -438,14 +438,20 @@ else:
                 pass
                 
     if os.path.exists(PERSISTENT_FILE):
-        if st.sidebar.button("Clear Saved Custom Dataset", key="clear_saved_custom_btn"):
-            try:
-                for p in [PERSISTENT_FILE, PERSISTENT_META, PERSISTENT_SOURCE]:
-                    if os.path.exists(p): os.remove(p)
-                st.session_state['data_source_radio'] = "Practice Datasets"
-                st.rerun()
-            except Exception:
-                pass
+        def clear_saved_custom():
+            # Runs as a callback, before widgets are rebuilt, so the radio's state may be changed here
+            for path in [PERSISTENT_FILE, PERSISTENT_META, PERSISTENT_SOURCE]:
+                try:
+                    if os.path.exists(path):
+                        os.remove(path)
+                except OSError as ex:
+                    st.session_state['clear_saved_error'] = f"Could not delete {os.path.basename(path)}: {ex}"
+            st.session_state['data_source_radio'] = "Practice Datasets"
+
+        st.sidebar.button("Clear Saved Custom Dataset", key="clear_saved_custom_btn", on_click=clear_saved_custom)
+
+if st.session_state.get('clear_saved_error'):
+    st.sidebar.error(st.session_state.pop('clear_saved_error'))
 
 # Clean Collapsible Settings
 with st.sidebar.expander("Pipeline & Batch Settings", expanded=False):
@@ -491,10 +497,11 @@ with progress_box.container():
             p_bar.progress(pct, text=f"Processing batch {b_idx}/{total_b} ({tp:,.0f} rows/s)...")
         
         cleaned_df, cleaning_report, batch_telemetry = process_dataset_in_batches(
-            active_file_path, col_types, batch_size=batch_size_choice, progress_callback=batch_callback
+            active_file_path, col_types, batch_size=batch_size_choice, progress_callback=batch_callback,
+            impute_policy=impute_policy
         )
     else:
-        cleaned_df, cleaning_report = detect_and_clean(raw_df, col_types)
+        cleaned_df, cleaning_report = detect_and_clean(raw_df, col_types, impute_policy=impute_policy)
     
     p_bar.progress(70, text="Fitting KMeans clusters & anomaly trees...")
     ml_results = run_ml_analysis(cleaned_df, col_types, n_clusters=n_clusters_input, contamination=contamination_input)
@@ -509,7 +516,25 @@ with progress_box.container():
 progress_box.empty()
 pipe_latency = f"{(time.time() - start_pipe_time):.2f}s"
 
-ai_assistant = AIAssistantEngine(cleaned_df, col_types, rag_engine, api_key=custom_gemini_key)
+ai_assistant = AIAssistantEngine(
+    cleaned_df, col_types, rag_engine, api_key=custom_gemini_key,
+    cleaning_report=cleaning_report, ml_results=ml_results, contamination=contamination_input
+)
+
+def hygiene_label(score_str: str) -> str:
+    try:
+        score = float(str(score_str).rstrip('%'))
+    except ValueError:
+        return "Unrated"
+    if score >= 95:
+        return "Excellent"
+    if score >= 85:
+        return "Good"
+    return "Needs Attention"
+
+health_label = hygiene_label(cleaning_report['hygiene_score'])
+raw_rows = cleaning_report['initial_shape'][0]
+retained_pct = (cleaning_report['final_shape'][0] / raw_rows * 100.0) if raw_rows else 100.0
 
 # ---------------------------------------------------------
 # Top Navigation & Status Bar Header
@@ -530,10 +555,11 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-if 'nl_filter_query' not in st.session_state:
-    st.session_state['nl_filter_query'] = ""
-
-display_df = cleaned_df
+# The filter box lives in the Visual Dashboard tab, but its value is applied here, before any tab is
+# drawn, so every tab (including the Data Audit downloads) sees the same filtered rows.
+filter_result = filter_dataset_by_nl(cleaned_df, col_types, st.session_state.get('nl_filter_query_input', ''))
+display_df = filter_result['filtered_df']
+filter_active = bool(filter_result['applied_rules'])
 
 # Main Dashboard Navigation Tabs
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
@@ -557,7 +583,7 @@ with tab1:
         <div style='background:#ECFDF5; border:1px solid #A7F3D0; border-radius:12px; padding:10px 14px; text-align:center;'>
             <div style='font-size:11px; font-weight:700; color:#047857; text-transform:uppercase; letter-spacing:0.5px;'>DATASET HEALTH</div>
             <div style='font-size:24px; font-weight:800; color:#059669;'>{cleaning_report['hygiene_score']}</div>
-            <div style='font-size:10.5px; color:#065F46; font-weight:600;'>Production Grade ✔</div>
+            <div style='font-size:10.5px; color:#065F46; font-weight:600;'>{health_label}</div>
         </div>
         """, unsafe_allow_html=True)
 
@@ -570,7 +596,7 @@ with tab1:
         <div class='saas-card'>
             <div class='kpi-title'>CLEANED VOLUME</div>
             <div class='kpi-val'>{cleaning_report['final_shape'][0]:,}</div>
-            <div class='kpi-sub'>+98.5% Retained · -{cleaning_report['duplicates_removed']} Dups</div>
+            <div class='kpi-sub'>{retained_pct:.1f}% Retained · -{cleaning_report['duplicates_removed']} Dups</div>
         </div>
         """, unsafe_allow_html=True)
     with k2:
@@ -610,7 +636,7 @@ with tab1:
     <div class='brief-card'>
         <div class='brief-title'>
             <span>AI Executive Brief (RAG Knowledge Engine)</span>
-            <span class='status-chip-green'>RAG Vector Conf: 99.4%</span>
+            <span class='status-chip-green'>{len(rag_engine.chunks)} Knowledge Vectors</span>
         </div>
         <p style='font-size:14px; color:#1E293B; margin-top:12px; line-height:1.65;'>{executive_brief['main_narrative']}</p>
         <div style='display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-top:16px;'>
@@ -683,9 +709,9 @@ with tab2:
     with v2:
         st.markdown(f"""
         <div class='saas-card'>
-            <div class='kpi-title'>CELLS IMPUTED</div>
-            <div class='kpi-val' style='color:#0284C7;'>{cleaning_report['total_nulls_imputed']:,} <span style='font-size:13px; color:#64748B;'>cells</span></div>
-            <div class='kpi-sub'>Median & Mode Strategy</div>
+            <div class='kpi-title'>{'ROWS DROPPED' if impute_policy == 'Drop Incomplete Rows' else 'CELLS IMPUTED'}</div>
+            <div class='kpi-val' style='color:#0284C7;'>{cleaning_report.get('rows_dropped_incomplete', 0) if impute_policy == 'Drop Incomplete Rows' else cleaning_report['total_nulls_imputed']:,} <span style='font-size:13px; color:#64748B;'>{'rows' if impute_policy == 'Drop Incomplete Rows' else 'cells'}</span></div>
+            <div class='kpi-sub'>{impute_policy}</div>
         </div>
         """, unsafe_allow_html=True)
     with v3:
@@ -738,7 +764,7 @@ with tab2:
             st.markdown(f"""
             <div class='saas-card'>
                 <div class='kpi-title'>PARQUET CACHE</div>
-                <div class='kpi-val' style='color:#7C3AED;'>Zero-Loss</div>
+                <div class='kpi-val' style='color:#7C3AED;'>{'Saved' if batch_telemetry.get('cached_parquet_path') else 'Not Saved'}</div>
                 <div style='font-size:11.5px; color:#64748B; margin-top:6px;'>Snappy Compression</div>
             </div>
             """, unsafe_allow_html=True)
@@ -756,12 +782,21 @@ with tab2:
         cleaning_audit_rows = []
         imputed_dict = cleaning_report.get('nulls_imputed', {})
         for col in cleaned_df.columns:
+            post_clean_nulls = int(cleaned_df[col].isnull().sum())
             inferred_t = col_types.get('details', {}).get(col, 'general')
             imputed_cnt = imputed_dict.get(col, 0)
             if col in col_types.get('numeric', []):
-                strategy_desc = "Median Imputation" if imputed_cnt > 0 else "Continuous Validation"
+                if impute_policy == "Drop Incomplete Rows":
+                    strategy_desc = "Incomplete rows dropped"
+                elif imputed_cnt > 0:
+                    strategy_desc = "Mean Imputation" if impute_policy == "Mean Imputation" else "Median Imputation"
+                else:
+                    strategy_desc = "Continuous Validation"
             elif col in col_types.get('categorical', []):
-                strategy_desc = "Mode / Sentinel Imputation" if imputed_cnt > 0 else "Discrete Grouping"
+                if impute_policy == "Drop Incomplete Rows":
+                    strategy_desc = "Incomplete rows dropped"
+                else:
+                    strategy_desc = "Mode Imputation" if imputed_cnt > 0 else "Discrete Grouping"
             elif col in col_types.get('date', []):
                 strategy_desc = "Coerced to datetime64[ns] UTC"
             elif col in col_types.get('id_high_cardinality', []):
@@ -774,10 +809,10 @@ with tab2:
                 "Inferred Schema": inferred_t,
                 "Cells Imputed": f"{imputed_cnt:,}",
                 "Defensive Strategy Applied": strategy_desc,
-                "Post-Clean Nulls": f"{cleaned_df[col].isnull().sum():,}",
-                "Integrity Status": "[OK] Verified Clean"
+                "Post-Clean Nulls": f"{post_clean_nulls:,}",
+                "Integrity Status": "No nulls" if post_clean_nulls == 0 else f"{post_clean_nulls:,} nulls remain"
             })
-        st.dataframe(pd.DataFrame(cleaning_audit_rows), use_container_width=True)
+        st.dataframe(pd.DataFrame(cleaning_audit_rows), width="stretch")
 
     with audit_subtab2:
         for step in cleaning_report['dag_steps']:
@@ -798,14 +833,19 @@ with tab2:
             """, unsafe_allow_html=True)
 
     with audit_subtab3:
-        st.dataframe(display_df.head(25), use_container_width=True)
+        if filter_active:
+            st.info(f"Natural-language filter active (set in the Auto Visual Dashboard tab): {filter_result['summary']}")
+        export_kind = "Filtered" if filter_active else "Cleaned"
+        export_prefix = "filtered" if filter_active else "cleaned"
+        export_base = os.path.splitext(selected_dataset_name)[0]
+        st.dataframe(display_df.head(25), width="stretch")
         exp_col1, exp_col2 = st.columns(2)
         with exp_col1:
             csv_data = display_df.to_csv(index=False).encode('utf-8')
             st.download_button(
-                label="Download Filtered Dataset (.CSV)",
+                label=f"Download {export_kind} Dataset (.CSV)",
                 data=csv_data,
-                file_name=f"filtered_{selected_dataset_name}.csv",
+                file_name=f"{export_prefix}_{export_base}.csv",
                 mime="text/csv",
                 key="dl_cleaned_csv_btn"
             )
@@ -813,9 +853,9 @@ with tab2:
             try:
                 parquet_data = display_df.to_parquet(index=False)
                 st.download_button(
-                    label="Download Filtered Dataset (.Parquet)",
+                    label=f"Download {export_kind} Dataset (.Parquet)",
                     data=parquet_data,
-                    file_name=f"filtered_{selected_dataset_name}.parquet",
+                    file_name=f"{export_prefix}_{export_base}.parquet",
                     mime="application/octet-stream",
                     key="dl_cleaned_parquet_btn"
                 )
@@ -827,25 +867,21 @@ with tab2:
 # =========================================================
 with tab3:
     st.markdown("<h2 style='color:#0F172A; font-weight:800; margin-bottom:2px;'>Adaptive Visual Dashboard Engine</h2>", unsafe_allow_html=True)
-    st.markdown(f"<span style='color:#64748B; font-size:13px;'>Plotly WebGL Graphics · 4 Primary Plots Rendered Dynamically</span>", unsafe_allow_html=True)
+    st.markdown(f"<span style='color:#64748B; font-size:13px;'>Plotly charts generated from the active dataset</span>", unsafe_allow_html=True)
     
     st.markdown("<br>", unsafe_allow_html=True)
 
     # ---------------------------------------------------------
     # Natural-Language Live Data Filter Search Bar Inside Tab 3
     # ---------------------------------------------------------
-    user_nl_filter = st.text_input(
+    st.text_input(
         "Filter dataset with natural language:",
-        value=st.session_state.get('nl_filter_query', ''),
         key="nl_filter_query_input",
         placeholder="Type natural language filter (e.g. 'show me West region', 'orders above 5000', 'female patients', 'discount > 0.1')...",
         label_visibility="collapsed"
     )
 
-    filter_result = filter_dataset_by_nl(cleaned_df, col_types, user_nl_filter)
-    display_df = filter_result['filtered_df']
-
-    if filter_result['applied_rules']:
+    if filter_active:
         st.markdown(f"""
         <div style='background:#E0F2FE; border:1.5px solid #7DD3FC; border-radius:8px; padding:10px 16px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center;'>
             <div>
@@ -888,8 +924,11 @@ with tab3:
         if custom_chart_type == "3D Scatter Plot":
             z_param = st.selectbox("Z-Axis Feature (3D)", numeric_columns if numeric_columns else all_columns, key="custom_z")
 
-        fig_custom = plot_custom_user_chart(display_df, custom_chart_type, custom_x, custom_y, custom_color, custom_agg, z_param)
-        st.plotly_chart(fig_custom, key="custom_sandbox_chart", use_container_width=True)
+        try:
+            fig_custom = plot_custom_user_chart(display_df, custom_chart_type, custom_x, custom_y, custom_color, custom_agg, z_param)
+            st.plotly_chart(fig_custom, key="custom_sandbox_chart", width="stretch")
+        except Exception as chart_err:
+            st.warning(f"This column combination can't be drawn as a {custom_chart_type}: {chart_err}")
 
     st.markdown("<br>", unsafe_allow_html=True)
 
@@ -900,31 +939,31 @@ with tab3:
     with col_chart1:
         if col_types['numeric']:
             fig_num = plot_numeric_distribution(display_df, col_types['numeric'][0])
-            st.plotly_chart(fig_num, key="tab3_num_dist", use_container_width=True)
+            st.plotly_chart(fig_num, key="tab3_num_dist", width="stretch")
     with col_chart2:
         if col_types['categorical']:
             fig_cat = plot_categorical_counts(display_df, col_types['categorical'][0])
-            st.plotly_chart(fig_cat, key="tab3_cat_counts", use_container_width=True)
+            st.plotly_chart(fig_cat, key="tab3_cat_counts", width="stretch")
 
     col_chart3, col_chart4 = st.columns(2)
     with col_chart3:
         if col_types['date']:
             num_target = col_types['numeric'][0] if col_types['numeric'] else None
             fig_date = plot_date_trend(display_df, col_types['date'][0], num_target)
-            st.plotly_chart(fig_date, key="tab3_date_trend", use_container_width=True)
+            st.plotly_chart(fig_date, key="tab3_date_trend", width="stretch")
         elif len(col_types['numeric']) >= 2:
             fig_num2 = plot_numeric_distribution(display_df, col_types['numeric'][1])
-            st.plotly_chart(fig_num2, key="tab3_num_dist2", use_container_width=True)
+            st.plotly_chart(fig_num2, key="tab3_num_dist2", width="stretch")
     with col_chart4:
         if ml_results.get('correlation') and ml_results['correlation'].get('matrix') is not None:
             fig_corr = plot_correlation_heatmap(ml_results['correlation']['matrix'])
-            st.plotly_chart(fig_corr, key="tab3_corr_heatmap", use_container_width=True)
+            st.plotly_chart(fig_corr, key="tab3_corr_heatmap", width="stretch")
 
 # =========================================================
 # TAB 4: MACHINE LEARNING INSIGHTS
 # =========================================================
 with tab4:
-    sampling_tag = " (Sampled: 50,000 rows)" if ml_results.get('is_sampled') else ""
+    sampling_tag = f" (Sampled: {ml_results.get('sample_size', 0):,} rows)" if ml_results.get('is_sampled') else ""
     st.markdown(f"<h2 style='color:#0F172A; font-weight:800; margin-bottom:2px;'>Machine Learning & Pattern Intelligence{sampling_tag}</h2>", unsafe_allow_html=True)
     st.markdown(f"<span style='color:#64748B; font-size:13px;'>KMeans Clustering, Anomaly Isolation, and Correlation Matrix · <b>Latency: {ml_results['execution_ms']}</b></span>", unsafe_allow_html=True)
     
@@ -943,7 +982,7 @@ with tab4:
     with m2:
         clust_info = ml_results.get('clustering')
         inertia_str = clust_info['inertia'] if clust_info else "N/A"
-        sil_str = clust_info['silhouette'] if clust_info else "+0.648"
+        sil_str = clust_info['silhouette'] if clust_info else "N/A"
         st.markdown(f"""
         <div class='saas-card'>
             <div class='kpi-title'>CLUSTERING INERTIA</div>
@@ -963,11 +1002,11 @@ with tab4:
         </div>
         """, unsafe_allow_html=True)
     with m4:
-        exp_var = clust_info['explained_variance'] if clust_info else 74.6
+        exp_var_str = f"{clust_info['explained_variance']:.1f}%" if clust_info else "N/A"
         st.markdown(f"""
         <div class='saas-card'>
             <div class='kpi-title'>EXPLAINED VARIANCE</div>
-            <div class='kpi-val' style='color:#7C3AED;'>{exp_var:.1f}%</div>
+            <div class='kpi-val' style='color:#7C3AED;'>{exp_var_str}</div>
             <div style='font-size:11.5px; color:#64748B; margin-top:6px;'>PCA Dim1 + Dim2</div>
         </div>
         """, unsafe_allow_html=True)
@@ -978,7 +1017,7 @@ with tab4:
     with col_ml1:
         if ml_results.get('correlation') and ml_results['correlation'].get('matrix') is not None:
             fig_corr_ml = plot_correlation_heatmap(ml_results['correlation']['matrix'])
-            st.plotly_chart(fig_corr_ml, key="tab4_corr_heatmap", use_container_width=True)
+            st.plotly_chart(fig_corr_ml, key="tab4_corr_heatmap", width="stretch")
 
             if ml_results['correlation'].get('top_pairs'):
                 st.markdown("<b style='color:#0F172A; font-size:13px;'>TOP FEATURE CO-MOVEMENTS:</b>", unsafe_allow_html=True)
@@ -988,17 +1027,20 @@ with tab4:
     with col_ml2:
         if ml_results.get('clustering') and ml_results['clustering'].get('pca_df') is not None:
             fig_pca = plot_cluster_scatter(ml_results['clustering']['pca_df'])
-            st.plotly_chart(fig_pca, key="tab4_pca_scatter", use_container_width=True)
+            st.plotly_chart(fig_pca, key="tab4_pca_scatter", width="stretch")
             
             st.markdown("<b style='color:#0F172A; font-size:13px;'>UNSUPERVISED SEGMENT PERSONAS:</b>", unsafe_allow_html=True)
             p_cols = st.columns(2)
             personas = ml_results['clustering']['persona_titles']
+            cluster_counts = ml_results['clustering'].get('cluster_counts', {})
+            cluster_total = max(sum(cluster_counts.values()), 1)
             for i, p_title in enumerate(personas[:4]):
+                c_count = cluster_counts.get(f"Cluster {i}", 0)
                 with p_cols[i % 2]:
                     st.markdown(f"""
                     <div style='background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px; margin-bottom:8px; box-shadow:0 1px 3px rgba(0,0,0,0.02);'>
                         <b style='color:#0284C7; font-size:12.5px;'>Cluster {i}: {p_title}</b><br>
-                        <span style='font-size:11.5px; color:#64748B;'>High-frequency cohort group</span>
+                        <span style='font-size:11.5px; color:#64748B;'>{c_count:,} records ({c_count / cluster_total * 100:.1f}%)</span>
                     </div>
                     """, unsafe_allow_html=True)
 
@@ -1028,19 +1070,19 @@ with tab5:
     
     selected_quick_prompt = None
     with qp1:
-        if st.button("Top Drivers by Revenue", use_container_width=True):
+        if st.button("Top Drivers by Revenue", width="stretch"):
             selected_quick_prompt = "What are the top categories by revenue?"
     with qp2:
-        if st.button("Plot Distribution", use_container_width=True):
+        if st.button("Plot Distribution", width="stretch"):
             selected_quick_prompt = "Plot distribution of numeric features"
     with qp3:
-        if st.button("Identify Outliers", use_container_width=True):
+        if st.button("Identify Outliers", width="stretch"):
             selected_quick_prompt = "Explain the anomalies and outlier risks in this dataset"
     with qp4:
-        if st.button("Strategic Advice", use_container_width=True):
+        if st.button("Strategic Advice", width="stretch"):
             selected_quick_prompt = "Provide strategic executive recommendations for this data"
     with qp5:
-        if st.button("Generate SQL Code", use_container_width=True):
+        if st.button("Generate SQL Code", width="stretch"):
             selected_quick_prompt = "Generate SQL query to group and aggregate top metrics"
 
     st.markdown("<br>", unsafe_allow_html=True)
@@ -1052,9 +1094,9 @@ with tab5:
         else:
             st.markdown(f"<div class='chat-assistant-msg'><b>InsightAnalyst AI:</b><br>{msg['content']}</div>", unsafe_allow_html=True)
             if msg.get('chart') is not None:
-                st.plotly_chart(msg['chart'], use_container_width=True)
+                st.plotly_chart(msg['chart'], width="stretch")
             if msg.get('table') is not None:
-                st.dataframe(msg['table'], use_container_width=True)
+                st.dataframe(msg['table'], width="stretch")
             if msg.get('code'):
                 st.code(msg['code'], language="python")
 

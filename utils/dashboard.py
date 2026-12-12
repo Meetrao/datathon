@@ -235,20 +235,27 @@ def plot_custom_user_chart(df: pd.DataFrame, chart_type: str, x_col: str, y_col:
         fig.update_traces(marker=dict(size=8, opacity=0.85))
 
     elif chart_type == "Bar Chart (Aggregated)":
-        if y_param:
-            if agg_func == "Sum":
-                agg_df = df.groupby(x_col)[y_param].sum().reset_index()
-            elif agg_func == "Count":
-                agg_df = df.groupby(x_col)[y_param].count().reset_index()
-            elif agg_func == "Median":
-                agg_df = df.groupby(x_col)[y_param].median().reset_index()
+        # Keep the colour column as a group key so it survives aggregation
+        group_keys = [x_col] + ([color_param] if color_param and color_param not in (x_col, y_param) else [])
+        bar_color = color_param if color_param in group_keys else None
+        if y_param and y_param != x_col:
+            effective_agg = agg_func
+            # Sum/Mean/Median only make sense on numbers; count anything else
+            if agg_func != "Count" and not pd.api.types.is_numeric_dtype(df[y_param]):
+                effective_agg = "Count"
+            grouped = df.groupby(group_keys)[y_param]
+            if effective_agg == "Sum":
+                agg_df = grouped.sum().reset_index()
+            elif effective_agg == "Count":
+                agg_df = grouped.count().reset_index()
+            elif effective_agg == "Median":
+                agg_df = grouped.median().reset_index()
             else:
-                agg_df = df.groupby(x_col)[y_param].mean().reset_index()
-            fig = px.bar(agg_df, x=x_col, y=y_param, color=color_param, title=f"{title_str} ({agg_func})", template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+                agg_df = grouped.mean().reset_index()
+            fig = px.bar(agg_df, x=x_col, y=y_param, color=bar_color, title=f"{title_str} ({effective_agg})", template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
         else:
-            val_counts = df[x_col].value_counts().reset_index()
-            val_counts.columns = [x_col, 'Count']
-            fig = px.bar(val_counts, x=x_col, y='Count', color=color_param, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+            val_counts = df.groupby(group_keys).size().reset_index(name='Count')
+            fig = px.bar(val_counts, x=x_col, y='Count', color=bar_color, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
 
     elif chart_type == "Line Chart":
         fig = px.line(df, x=x_col, y=y_param, color=color_param, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)

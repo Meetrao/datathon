@@ -43,74 +43,97 @@ def filter_dataset_by_nl(df: pd.DataFrame, col_types: dict, user_query: str) -> 
     mask = pd.Series(True, index=df.index)
     applied_rules = []
     
+    pandas_terms = []
+
     # -------------------------------------------------------------------
-    # STEP 1: NUMERIC COMPARISON OPERATORS (above, below, greater, less, >, <, =, etc.)
+    # STEP 1: NUMERIC COMPARISON OPERATORS (above, below, at least, >=, <, =, etc.)
+    # Longer operators come first so '>=' is not read as '>' and 'greater than or equal to' not as 'greater than'.
     # -------------------------------------------------------------------
     num_op_regex = re.compile(
-        r'(?:([a-zA-Z0-9_\s]+)\s+)?'  # Optional column name before operator
-        r'(above|greater than|more than|over|>|>=|exceeding|higher than|below|less than|under|<|<=|lower than|smaller than|equal to|equals|=|==|is)\s*'
-        r'(?:[₹$€£]\s*)?'              # Optional currency symbol
-        r'([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)', # Numeric value
+        r'(?:([a-zA-Z0-9_\s]+?)\s*)?'  # Optional column words before the operator
+        r'(greater than or equal to|less than or equal to|at least|at most|no more than|no less than|'
+        r'above|greater than|more than|over|exceeding|higher than|'
+        r'below|less than|under|lower than|smaller than|'
+        r'equal to|equals|>=|<=|==|>|<|=|\bis\b)\s*'
+        r'(?:[₹$€£]\s*)?'               # Optional currency symbol
+        r'(-?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)',  # Numeric value
         re.IGNORECASE
     )
-    
-    matches = num_op_regex.findall(query_raw)
-    
-    for match in matches:
-        col_prefix, operator, num_str = match
+    op_groups = {
+        '>': ['above', 'greater than', 'more than', 'over', 'exceeding', 'higher than', '>'],
+        '>=': ['greater than or equal to', 'at least', 'no less than', '>='],
+        '<': ['below', 'less than', 'under', 'lower than', 'smaller than', '<'],
+        '<=': ['less than or equal to', 'at most', 'no more than', '<='],
+        '==': ['equal to', 'equals', '==', '=', 'is'],
+    }
+    op_lookup = {phrase: sym for sym, phrases in op_groups.items() for phrase in phrases}
+    numeric_spans = []
+
+    for m in num_op_regex.finditer(query_raw):
+        col_prefix, operator, num_str = m.group(1), m.group(2), m.group(3)
+        op_sym = op_lookup.get(operator.lower().strip())
+        if op_sym is None:
+            continue
         num_val = float(num_str.replace(',', ''))
-        op_lower = operator.lower()
-        
-        # Determine target numeric column
-        target_col = None
-        if col_prefix and col_prefix.strip():
-            prefix_clean = col_prefix.strip().lower()
-            for nc in numeric_cols:
-                nc_clean = nc.lower().replace('_', ' ')
-                if nc_clean in prefix_clean or prefix_clean in nc_clean or any(w in nc_clean for w in prefix_clean.split()):
-                    target_col = nc
-                    break
-        
-        if not target_col:
-            for nc in numeric_cols:
-                nc_clean = nc.lower().replace('_', ' ')
-                if nc_clean in query_lower:
-                    target_col = nc
-                    break
-        
-        if not target_col and numeric_cols:
-            target_col = numeric_cols[0]
-            
+
+        # Column named closest to the operator wins ('age above 50 and cholesterol below 200')
+        target_col = _column_from_prefix(col_prefix, numeric_cols)
+        if not target_col and op_sym != '==':
+            # 'orders above 5000': no column named, so use the first numeric column.
+            # Not for 'is'/'equals', where a bare number ('what is 2024') is too ambiguous.
+            target_col = numeric_cols[0] if numeric_cols else None
+
         if target_col and target_col in df.columns:
-            if op_lower in ['above', 'greater than', 'more than', 'over', '>', '>=', 'exceeding', 'higher than']:
-                cond = df[target_col] > num_val
-                applied_rules.append(f"`{target_col}` > {num_val:,.2f}".rstrip('0').rstrip('.'))
-            elif op_lower in ['below', 'less than', 'under', '<', '<=', 'lower than', 'smaller than']:
-                cond = df[target_col] < num_val
-                applied_rules.append(f"`{target_col}` < {num_val:,.2f}".rstrip('0').rstrip('.'))
-            else:
-                cond = df[target_col] == num_val
-                applied_rules.append(f"`{target_col}` == {num_val:,.2f}".rstrip('0').rstrip('.'))
-                
+            col_vals = pd.to_numeric(df[target_col], errors='coerce')
+            cond = {
+                '>': col_vals > num_val, '>=': col_vals >= num_val,
+                '<': col_vals < num_val, '<=': col_vals <= num_val,
+                '==': col_vals == num_val,
+            }[op_sym]
             mask = mask & cond
+            num_display = f"{num_val:,.2f}".rstrip('0').rstrip('.')
+            applied_rules.append(f"`{target_col}` {op_sym} {num_display}")
+            pandas_terms.append(f"(df[{target_col!r}] {op_sym} {num_val:g})")
+            numeric_spans.append(m.span(3))
 
     # -------------------------------------------------------------------
     # STEP 2: CATEGORICAL / TEXT MATCHING (e.g., "West region", "female", "electronics")
+    # Values must appear as whole words and match exactly (case-insensitive), so 'male' does not
+    # select 'Female' and 'West' does not select 'Northwest'. Several values of one column are OR-ed
+    # ('North or South region'); different columns are AND-ed.
     # -------------------------------------------------------------------
+    # Blank out the numbers already used by numeric conditions so they don't also match categories
+    query_for_values = query_lower
+    for a, b in reversed(numeric_spans):
+        query_for_values = query_for_values[:a] + ' ' * (b - a) + query_for_values[b:]
+
+    for cat_col in categorical_cols:
+        if cat_col not in df.columns:
+            continue
+        col_norm = df[cat_col].astype(str).str.strip().str.lower()
+        unique_vals = sorted({str(v).strip() for v in df[cat_col].dropna().unique()}, key=len, reverse=True)
+        matched_vals = []
+        remaining_query = query_for_values
+        for u_val_str in unique_vals:
+            if len(u_val_str) < 2 or u_val_str.lower() in ('nan', 'none'):
+                continue
+            pattern = r'(?<![a-z0-9])' + re.escape(u_val_str.lower()) + r'(?![a-z0-9])'
+            if re.search(pattern, remaining_query):
+                matched_vals.append(u_val_str)
+                # Consume the text so a shorter value can't re-match inside it ('New York' vs 'York')
+                remaining_query = re.sub(pattern, ' ', remaining_query)
+        if matched_vals:
+            mask = mask & col_norm.isin([v.lower() for v in matched_vals])
+            if len(matched_vals) == 1:
+                applied_rules.append(f"`{cat_col}` == '{matched_vals[0]}'")
+            else:
+                applied_rules.append(f"`{cat_col}` in ({', '.join(repr(v) for v in matched_vals)})")
+            pandas_terms.append(f"(df[{cat_col!r}].astype(str).str.strip().str.lower().isin({[v.lower() for v in matched_vals]!r}))")
+
     clean_text_query = re.sub(
         r'\b(show me|filter|find|get|rows|where|display|the|dataset|records|with|that have|which have|list|all)\b',
         '', query_lower, flags=re.IGNORECASE
     ).strip()
-    
-    for cat_col in categorical_cols:
-        if cat_col in df.columns:
-            unique_vals = df[cat_col].dropna().unique()
-            for u_val in unique_vals:
-                u_val_str = str(u_val).strip()
-                if len(u_val_str) > 1 and u_val_str.lower() in clean_text_query:
-                    cond = df[cat_col].astype(str).str.contains(re.escape(u_val_str), case=False, na=False)
-                    mask = mask & cond
-                    applied_rules.append(f"`{cat_col}` == '{u_val_str}'")
 
     # -------------------------------------------------------------------
     # STEP 3: FALLBACK FULL-TEXT SEARCH (if no specific filter matched)
@@ -128,6 +151,7 @@ def filter_dataset_by_nl(df: pd.DataFrame, col_types: dict, user_query: str) -> 
             if full_search_mask.any():
                 mask = mask & full_search_mask
                 applied_rules.append(f"Text Search: '{clean_text_query}'")
+                pandas_terms.append(f"(df.astype(str).apply(lambda col: col.str.contains({'|'.join(re.escape(t) for t in search_terms if len(t) > 2)!r}, case=False)).any(axis=1))")
 
     filtered_df = df[mask].reset_index(drop=True)
     orig_len = len(df)
@@ -146,8 +170,26 @@ def filter_dataset_by_nl(df: pd.DataFrame, col_types: dict, user_query: str) -> 
         "filtered_count": filt_len,
         "percentage": pct,
         "applied_rules": applied_rules,
+        "pandas_expr": " & ".join(pandas_terms),
         "summary": summary_str
     }
+
+_PREFIX_STOPWORDS = {'show', 'me', 'the', 'with', 'where', 'and', 'or', 'of', 'for', 'rows', 'records', 'all',
+                     'filter', 'find', 'get', 'list', 'display', 'that', 'have', 'has', 'which', 'whose', 'a', 'an'}
+
+
+def _column_from_prefix(prefix: str, numeric_cols: list):
+    """Return the numeric column named nearest the end of `prefix` (closest to the operator), if any."""
+    if not prefix:
+        return None
+    words = [w for w in re.findall(r'[a-z0-9]+', prefix.lower()) if w not in _PREFIX_STOPWORDS]
+    col_words = {nc: set(re.findall(r'[a-z0-9]+', str(nc).lower())) for nc in numeric_cols}
+    for word in reversed(words):
+        for nc, cw in col_words.items():
+            if word in cw or (word.endswith('s') and word[:-1] in cw):
+                return nc
+    return None
+
 
 # Backward compatibility alias
 def query_dataset(df: pd.DataFrame, col_types: dict, user_query: str) -> dict:

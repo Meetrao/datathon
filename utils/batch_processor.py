@@ -4,6 +4,7 @@ import math
 import pandas as pd
 import numpy as np
 from typing import Callable, Optional, Tuple, Dict, Any
+from utils.cleaner import apply_impute_policy, POLICY_MEDIAN, POLICY_DROP, _normalize_policy
 
 def stream_file_to_disk(uploaded_file, target_path: str, chunk_size_bytes: int = 1024 * 1024) -> int:
     """
@@ -161,7 +162,8 @@ def process_dataset_in_batches(
     col_types: dict,
     batch_size: int = 50000,
     progress_callback: Optional[Callable[[int, int, int, float, str], None]] = None,
-    max_sample_rows: int = 100000
+    max_sample_rows: int = 100000,
+    impute_policy: str = POLICY_MEDIAN
 ) -> Tuple[pd.DataFrame, dict, dict]:
     """
     Streams and processes large datasets in configurable batch sizes:
@@ -190,18 +192,26 @@ def process_dataset_in_batches(
     total_processed_rows = 0
     total_raw_rows = 0
     total_nulls_imputed = 0
+    imputed_per_col = {}
+    total_rows_dropped = 0
+    impute_policy = _normalize_policy(impute_policy)
     string_tokens_sanitized = 0
+    # Measured wall-clock time per pipeline phase (seconds)
+    phase_time = {'read': 0.0, 'dedup': 0.0, 'clean': 0.0, 'parquet': 0.0}
     
     # Estimate total rows or chunks
     chunk_iterator = None
-    is_excel = file_path.endswith(('.xlsx', '.xls'))
-    
-    if is_excel:
-        # Excel cannot stream natively in chunks with read_csv, read into df then partition
-        full_df = pd.read_excel(file_path)
+    lower_path = file_path.lower()
+    is_in_memory_format = lower_path.endswith(('.xlsx', '.xls', '.parquet'))
+
+    if is_in_memory_format:
+        # Excel/Parquet cannot be streamed with read_csv: load the frame, then partition
+        full_df = pd.read_parquet(file_path) if lower_path.endswith('.parquet') else pd.read_excel(file_path)
         total_raw_rows = len(full_df)
         num_chunks = max(1, math.ceil(total_raw_rows / batch_size))
-        chunk_iterator = [full_df.iloc[i*batch_size:(i+1)*batch_size] for i in range(num_chunks)]
+        chunk_iterator = [full_df.iloc[i*batch_size:(i+1)*batch_size].copy() for i in range(num_chunks)]
+        # Rows are counted again per chunk in the loop below
+        total_raw_rows = 0
     else:
         # CSV Streaming iterator with auto-encoding fallback
         chunk_iterator = safe_read_csv_chunks(file_path, batch_size=batch_size)
@@ -211,9 +221,12 @@ def process_dataset_in_batches(
         num_chunks = max(1, math.ceil(est_total_rows / batch_size))
 
     batch_idx = 0
-    
+    phase_time['read'] += time.time() - start_time
+
+    read_mark = time.time()
     for chunk_df in chunk_iterator:
         b_start = time.time()
+        phase_time['read'] += b_start - read_mark
         batch_idx += 1
         raw_chunk_len = len(chunk_df)
         total_raw_rows += raw_chunk_len
@@ -223,25 +236,16 @@ def process_dataset_in_batches(
         dups_in_chunk = int(chunk_df.duplicated().sum())
         if dups_in_chunk > 0:
             chunk_df = chunk_df.drop_duplicates().reset_index(drop=True)
-            
-        # 2. Numeric Imputation
-        for col in numeric_cols:
-            if col in chunk_df.columns:
-                null_cnt = chunk_df[col].isnull().sum()
-                if null_cnt > 0:
-                    med = chunk_df[col].median()
-                    chunk_df[col] = chunk_df[col].fillna(0 if pd.isna(med) else med)
-                    total_nulls_imputed += int(null_cnt)
-                    
-        # 3. Categorical Imputation
-        for col in categorical_cols:
-            if col in chunk_df.columns:
-                null_cnt = chunk_df[col].isnull().sum()
-                if null_cnt > 0:
-                    mode_val = chunk_df[col].mode().iloc[0] if not chunk_df[col].mode().empty else 'Unknown'
-                    chunk_df[col] = chunk_df[col].fillna(mode_val)
-                    total_nulls_imputed += int(null_cnt)
-                    
+        dedup_done = time.time()
+        phase_time['dedup'] += dedup_done - b_start
+
+        # 2-3. Missing values, per the chosen impute policy (applied within each chunk)
+        chunk_df, chunk_imputed, chunk_dropped, _, _ = apply_impute_policy(chunk_df, numeric_cols, categorical_cols, impute_policy)
+        for col, cnt in chunk_imputed.items():
+            imputed_per_col[col] = imputed_per_col.get(col, 0) + cnt
+            total_nulls_imputed += cnt
+        total_rows_dropped += chunk_dropped
+
         # 4. String Hygiene & Whitespace
         for col in chunk_df.columns:
             if chunk_df[col].dtype == 'object' or pd.api.types.is_string_dtype(chunk_df[col]):
@@ -263,6 +267,8 @@ def process_dataset_in_batches(
                     chunk_df[col] = pd.to_datetime(chunk_df[col], errors='coerce')
                 except Exception:
                     pass
+
+        phase_time['clean'] += time.time() - dedup_done
 
         # Update stats accumulator
         accumulator.update(chunk_df, dups_in_batch=dups_in_chunk)
@@ -292,6 +298,7 @@ def process_dataset_in_batches(
         
         if progress_callback:
             progress_callback(batch_idx, max(batch_idx, num_chunks), total_processed_rows, throughput_rows_sec, log_msg)
+        read_mark = time.time()
 
     total_time = time.time() - start_time
     avg_throughput = total_processed_rows / max(0.001, total_time)
@@ -302,10 +309,14 @@ def process_dataset_in_batches(
     
     # Save optimized parquet snapshot for fast zero-copy subsequent loads
     parquet_path = file_path.rsplit('.', 1)[0] + "_cached.parquet"
+    parquet_start = time.time()
+    parquet_saved = False
     try:
         final_df.to_parquet(parquet_path, engine='pyarrow', index=False)
+        parquet_saved = True
     except Exception:
         pass
+    phase_time['parquet'] = time.time() - parquet_start
 
     # Build DAG steps for cleaner report
     dag_steps = [
@@ -315,42 +326,46 @@ def process_dataset_in_batches(
             "tag": f"BATCH_SIZE_{batch_size:,}",
             "desc": f"Partitioned {file_size_mb:.2f} MB payload into {batch_idx} streaming memory buffers.",
             "badge": f"{batch_idx} BATCHES COMPILED",
-            "latency": f"{total_time*1000*0.15:.1f} ms"
+            "latency": f"{phase_time['read']*1000:.1f} ms"
         },
         {
             "step_num": "02",
-            "title": "Incremental Duplicate Purge",
+            "title": "Per-Chunk Duplicate Purge",
             "tag": "STREAM_DEDUP",
-            "desc": f"Evicted {accumulator.total_duplicates_removed:,} redundant telemetry rows across chunk boundaries.",
+            "desc": f"Evicted {accumulator.total_duplicates_removed:,} duplicate rows found within individual chunks.",
             "badge": f"PURGED {accumulator.total_duplicates_removed:,} ROWS",
-            "latency": f"{total_time*1000*0.25:.1f} ms"
+            "latency": f"{phase_time['dedup']*1000:.1f} ms"
         },
         {
             "step_num": "03",
-            "title": "Streaming Imputation & Standardizing",
-            "tag": "RUNNING_MEDIAN_MODE",
-            "desc": f"Reconciled {total_nulls_imputed:,} missing cells and sanitized {string_tokens_sanitized:,} string tokens.",
-            "badge": f"{total_nulls_imputed:,} CELLS IMPUTED",
-            "latency": f"{total_time*1000*0.35:.1f} ms"
+            "title": "Streaming Missing-Value Handling & Standardizing",
+            "tag": {"Mean Imputation": "CHUNK_MEAN_MODE", "Drop Incomplete Rows": "DROP_INCOMPLETE"}.get(impute_policy, "CHUNK_MEDIAN_MODE"),
+            "desc": (f"Dropped {total_rows_dropped:,} incomplete rows" if impute_policy == POLICY_DROP
+                     else f"Imputed {total_nulls_imputed:,} missing cells ({impute_policy}, per chunk)")
+                    + f" and sanitized {string_tokens_sanitized:,} string tokens.",
+            "badge": f"{total_rows_dropped:,} ROWS DROPPED" if impute_policy == POLICY_DROP else f"{total_nulls_imputed:,} CELLS IMPUTED",
+            "latency": f"{phase_time['clean']*1000:.1f} ms"
         },
         {
             "step_num": "04",
-            "title": "Zero-Loss Parquet Persistence",
+            "title": "Parquet Cache Persistence",
             "tag": "PYARROW_SNAPPY",
-            "desc": f"Persisted {len(final_df):,} observational records into columnar Snappy Parquet.",
-            "badge": "100% RECOVERABLE",
-            "latency": f"{total_time*1000*0.25:.1f} ms"
+            "desc": f"Persisted {len(final_df):,} records into columnar Snappy Parquet." if parquet_saved else "Parquet cache could not be written; results kept in memory only.",
+            "badge": "CACHE SAVED" if parquet_saved else "CACHE SKIPPED",
+            "latency": f"{phase_time['parquet']*1000:.1f} ms"
         }
     ]
 
     initial_shape = (total_raw_rows, len(final_df.columns))
-    hygiene_score = max(85.0, min(100.0, 100.0 - (total_nulls_imputed / max(1, total_processed_rows * len(final_df.columns)) * 100.0) - (accumulator.total_duplicates_removed / max(1, total_raw_rows) * 5.0)))
+    hygiene_score = max(0.0, min(100.0, 100.0 - (total_nulls_imputed / max(1, total_processed_rows * len(final_df.columns)) * 100.0) - (accumulator.total_duplicates_removed / max(1, total_raw_rows) * 5.0)))
 
     cleaning_report = {
         'initial_shape': initial_shape,
         'final_shape': final_df.shape,
         'duplicates_removed': accumulator.total_duplicates_removed,
-        'nulls_imputed': accumulator.null_counts,
+        'nulls_imputed': imputed_per_col,
+        'impute_policy': impute_policy,
+        'rows_dropped_incomplete': total_rows_dropped,
         'total_nulls_imputed': total_nulls_imputed,
         'dates_converted': date_cols,
         'string_tokens_sanitized': string_tokens_sanitized,
