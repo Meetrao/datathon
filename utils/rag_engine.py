@@ -52,11 +52,10 @@ class DatasetRAGEngine:
         id_cols = col_types.get('id_high_cardinality', [])
         
         # --- CHUNK 1: Ingestion & Dataset Profile ---
-        hygiene_score = cleaning_report.get('hygiene_score', '95.0%')
+        hygiene_score = cleaning_report.get('hygiene_score', 'N/A')
         dups_removed = cleaning_report.get('duplicates_removed', 0)
         nulls_imputed = cleaning_report.get('total_nulls_imputed', 0)
-        exec_ms = cleaning_report.get('execution_ms', '120 ms')
-        
+                
         c1_content = (
             f"Dataset Ingestion Profile: The dataset comprises {n_rows:,} records and {n_cols} attributes "
             f"({len(numeric_cols)} numeric, {len(categorical_cols)} categorical, {len(date_cols)} date, {len(id_cols)} key columns). "
@@ -129,9 +128,9 @@ class DatasetRAGEngine:
         clust_info = ml_results.get('clustering') if ml_results else None
         if clust_info and clust_info.get('pca_df') is not None:
             pca_df = clust_info['pca_df']
-            k = clust_info.get('n_clusters', 4)
-            exp_var = clust_info.get('explained_variance', 74.5)
-            sil_str = clust_info.get('silhouette', '+0.650')
+            k = clust_info.get('n_clusters', 'N/A')
+            exp_var = clust_info.get('explained_variance', 0.0)
+            sil_str = clust_info.get('silhouette', 'N/A')
             
             cluster_counts = pca_df['Persona'].value_counts()
             cohort_lines = []
@@ -238,9 +237,9 @@ class DatasetRAGEngine:
         c4 = next((c for c in self.chunks if c.chunk_id == "CHK_CLUSTERS_04"), None)
         c5 = next((c for c in self.chunks if c.chunk_id == "CHK_OUTLIERS_05"), None)
 
-        n_rows = c1.metadata.get('rows', 1000) if c1 else 1000
-        n_cols = c1.metadata.get('cols', 10) if c1 else 10
-        hygiene = c1.metadata.get('hygiene', '95.0%') if c1 else '95.0%'
+        n_rows = c1.metadata.get('rows', 0) if c1 else 0
+        n_cols = c1.metadata.get('cols', 0) if c1 else 0
+        hygiene = c1.metadata.get('hygiene', 'N/A') if c1 else 'N/A'
 
         main_narrative = (
             f"Dataset Synthesis: Analysis evaluated **{n_rows:,} records** and **{n_cols} feature columns** "

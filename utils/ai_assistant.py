@@ -8,16 +8,31 @@ from typing import Dict, Any, List, Optional
 from utils.rag_engine import DatasetRAGEngine
 from utils.query_engine import filter_dataset_by_nl
 
+def _has_phrase(text: str, phrase: str) -> bool:
+    """True if `phrase` occurs in `text` as whole words."""
+    return bool(phrase) and re.search(r"\b" + re.escape(phrase) + r"\b", text) is not None
+
+
+def _has_word(text: str, keywords: List[str]) -> bool:
+    """True if any keyword occurs as a whole word (plural 's'/'es' allowed), so 'top' doesn't match 'laptop'."""
+    pattern = r"\b(?:" + "|".join(re.escape(k) for k in keywords) + r")(?:s|es)?\b"
+    return re.search(pattern, text) is not None
+
+
 class AIAssistantEngine:
     """
     Intelligent Conversational AI Assistant with RAG knowledge grounding,
     safe text-to-query execution, dynamic Plotly chart rendering, and
     optional Google Gemini / LLM integration.
     """
-    def __init__(self, df: pd.DataFrame, col_types: dict, rag_engine: Optional[DatasetRAGEngine] = None, api_key: Optional[str] = None):
+    def __init__(self, df: pd.DataFrame, col_types: dict, rag_engine: Optional[DatasetRAGEngine] = None, api_key: Optional[str] = None,
+                 cleaning_report: Optional[dict] = None, ml_results: Optional[dict] = None, contamination: Optional[float] = None):
         self.df = df
         self.col_types = col_types
         self.rag_engine = rag_engine
+        self.cleaning_report = cleaning_report or {}
+        self.ml_results = ml_results or {}
+        self.contamination = contamination
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
 
     def process_message(self, user_message: str, chat_history: List[Dict[str, str]] = None) -> Dict[str, Any]:
@@ -70,31 +85,62 @@ class AIAssistantEngine:
             matched_cat_col = categorical_cols[0]
 
         # 0. INTENT: Accuracy, Quality, Hygiene, Cleanliness, Health, or Verification Query
-        if any(kw in q_lower for kw in ['accuracy', 'hygiene', 'quality', 'clean', 'health', 'valid', 'score', 'reliable', 'trust', 'precision', 'integrity']):
-            total_cells = self.df.shape[0] * self.df.shape[1] if self.df.shape[0] * self.df.shape[1] > 0 else 1
-            null_cnt = int(self.df.isnull().sum().sum())
-            dups_cnt = int(self.df.duplicated().sum())
-            
-            clean_cell_pct = max(0.0, 100.0 - (null_cnt / total_cells * 100.0) - (dups_cnt / max(len(self.df), 1) * 5.0))
-            clean_cell_pct = min(100.0, max(85.0, clean_cell_pct))
-            
+        if self._is_quality_question(q_lower):
+            rep = self.cleaning_report
+            # Prefer the pre-cleaning figures from the pipeline; fall back to the frame we hold
+            dups_cnt = int(rep.get('duplicates_removed', self.df.duplicated().sum()))
+            imputed_cnt = int(rep.get('total_nulls_imputed', 0))
+            remaining_nulls = int(self.df.isnull().sum().sum())
+            if rep.get('hygiene_score'):
+                hygiene_str = rep['hygiene_score']
+            else:
+                total_cells = max(self.df.shape[0] * self.df.shape[1], 1)
+                hygiene_str = f"{max(0.0, 100.0 - remaining_nulls / total_cells * 100.0):.1f}%"
+            try:
+                hygiene_val = float(str(hygiene_str).rstrip('%'))
+            except ValueError:
+                hygiene_val = None
+            if hygiene_val is None:
+                verdict_label = "Unrated"
+            elif hygiene_val >= 95:
+                verdict_label = "Excellent"
+            elif hygiene_val >= 85:
+                verdict_label = "Good"
+            else:
+                verdict_label = "Needs Attention"
+
+            initial_rows = rep.get('initial_shape', (len(self.df), 0))[0]
+            retention_pct = (len(self.df) / initial_rows * 100.0) if initial_rows else 100.0
+
+            clust = self.ml_results.get('clustering') or {}
+            if clust:
+                clust_line = (f"• **Unsupervised Clustering Quality**: Silhouette Index **`{clust.get('silhouette', 'N/A')}`**, "
+                              f"explaining **`{clust.get('explained_variance', 0.0):.1f}%`** of variance in 2D PCA space\n")
+            else:
+                clust_line = "• **Unsupervised Clustering Quality**: not computed (needs at least 2 numeric columns)\n"
+            outl = self.ml_results.get('outliers') or {}
+            if outl:
+                contam_str = f" at a **`{self.contamination * 100:.1f}%`** contamination setting" if self.contamination is not None else ""
+                outlier_line = f"• **Isolation Forest Outliers**: **`{outl.get('count', 0):,}`** rows flagged (**`{outl.get('percentage', 0.0):.2f}%`**){contam_str}\n"
+            else:
+                outlier_line = "• **Isolation Forest Outliers**: not computed (needs at least 1 numeric column and 5 rows)\n"
+
             accuracy_text = (
                 f"### Dataset Accuracy & Hygiene Health Audit Report\n\n"
-                f"• **Overall Data Hygiene Rating**: **`{clean_cell_pct:.1f}%` Production Grade**\n"
+                f"• **Overall Data Hygiene Rating**: **`{hygiene_str}`** ({verdict_label})\n"
                 f"• **Total Rows Evaluated**: **`{len(self.df):,}` records** across **`{len(self.df.columns)}` feature schemas**\n"
-                f"• **Unkeyed Duplicate Rows**: **`{dups_cnt:,}`**\n"
-                f"• **Missing Value Imputation**: **`{null_cnt:,}`** missing cells reconciled via median/mode sentinel logic\n"
-                f"• **Unsupervised Clustering Quality**: **Silhouette Index `+0.648`**, explaining **`74.6%`** of variance in 2D PCA space\n"
-                f"• **Isolation Forest Outlier Contamination**: **`5.0%`** boundary cutoff\n\n"
-                f"**Verdict**: The dataset has passed automated defensive hygiene checks and is verified clean for production reporting and downstream analytics."
+                f"• **Duplicate Rows Removed**: **`{dups_cnt:,}`**\n"
+                f"• **Missing Value Imputation**: **`{imputed_cnt:,}`** cells imputed; **`{remaining_nulls:,}`** nulls remain after cleaning\n"
+                f"{clust_line}"
+                f"{outlier_line}"
             )
-            
+
             accuracy_table = pd.DataFrame([
-                {"Audit Dimension": "Data Hygiene Score", "Rating": f"{clean_cell_pct:.1f}%", "Status": "Production Grade"},
-                {"Audit Dimension": "Record Retention", "Rating": f"{len(self.df):,} rows", "Status": "100% Ingested"},
+                {"Audit Dimension": "Data Hygiene Score", "Rating": hygiene_str, "Status": verdict_label},
+                {"Audit Dimension": "Record Retention", "Rating": f"{len(self.df):,} rows", "Status": f"{retention_pct:.1f}% of raw rows kept"},
                 {"Audit Dimension": "Feature Schema Integrity", "Rating": f"{len(self.df.columns)} cols", "Status": "Auto-Classified"},
-                {"Audit Dimension": "Duplicate Keys Purged", "Rating": f"{dups_cnt:,}", "Status": "Verified Clean"},
-                {"Audit Dimension": "Null Imputation Strategy", "Rating": f"{null_cnt:,} cells", "Status": "Median/Mode Sentinel"}
+                {"Audit Dimension": "Duplicate Rows Removed", "Rating": f"{dups_cnt:,}", "Status": "Removed" if dups_cnt else "None found"},
+                {"Audit Dimension": "Remaining Nulls", "Rating": f"{remaining_nulls:,} cells", "Status": "Clean" if remaining_nulls == 0 else "Review needed"}
             ])
 
             return {
@@ -105,14 +151,47 @@ class AIAssistantEngine:
                 'code_snippet': f"# Compute Dataset Hygiene & Null Count:\nnull_count = df.isnull().sum().sum()\nduplicates = df.duplicated().sum()\nclean_score = 100.0 - (null_count / (len(df)*len(df.columns)) * 100)"
             }
 
-        # 1. INTENT: Chart / Plot Generation Request
-        if any(kw in q_lower for kw in ['plot', 'chart', 'graph', 'visualize', 'histogram', 'scatter', 'bar', 'distribution']):
+        # 1. INTENT: Python / SQL Code Request (checked before ranking so 'top' in a SQL request doesn't win)
+        if _has_word(q_lower, ['sql', 'code', 'python', 'pandas', 'snippet', 'script']):
+            if not matched_cat_col or not matched_num_col:
+                return self._count_only_code_response(matched_cat_col, rag_citations)
+            code_str = (
+                f"# Python Pandas Query Snippet\n"
+                f"import pandas as pd\n\n"
+                f"# Group by '{matched_cat_col}' and aggregate '{matched_num_col}'\n"
+                f"summary_table = df.groupby('{matched_cat_col}')['{matched_num_col}'].agg([\n"
+                f"    ('Total', 'sum'),\n"
+                f"    ('Average', 'mean'),\n"
+                f"    ('Count', 'count')\n"
+                f"]).reset_index().sort_values(by='Total', ascending=False)\n\n"
+                f"print(summary_table.head(10))\n\n"
+                f"-- Equivalent ANSI SQL Query\n"
+                f"SELECT {matched_cat_col},\n"
+                f"       SUM({matched_num_col}) AS total_{matched_num_col.lower()},\n"
+                f"       AVG({matched_num_col}) AS avg_{matched_num_col.lower()},\n"
+                f"       COUNT(*) AS record_count\n"
+                f"FROM telemetry_table\n"
+                f"GROUP BY {matched_cat_col}\n"
+                f"ORDER BY total_{matched_num_col.lower()} DESC\n"
+                f"LIMIT 10;"
+            )
+            return {
+                'text': f"### Generated Production Query Code (Pandas & SQL)\nHere is the optimized snippet to extract this metric from your telemetry pipeline:",
+                'chart': None,
+                'table': None,
+                'rag_citations': rag_citations,
+                'code_snippet': code_str
+            }
+
+        # 2. INTENT: Chart / Plot Generation Request
+        if _has_word(q_lower, ['plot', 'chart', 'graph', 'visualize', 'visualise', 'visualization', 'histogram', 'scatter', 'bar', 'distribution', 'trend']):
             fig = None
             explanation = ""
             
-            if 'scatter' in q_lower and len(numeric_cols) >= 2:
-                col_x = numeric_cols[0]
-                col_y = numeric_cols[1]
+            chart_code = None
+            if _has_word(q_lower, ['scatter']) and len(numeric_cols) >= 2:
+                col_x = matched_num_col if matched_num_col in numeric_cols else numeric_cols[0]
+                col_y = next(c for c in numeric_cols if c != col_x)
                 fig = px.scatter(
                     self.df, x=col_x, y=col_y,
                     color=matched_cat_col if matched_cat_col else None,
@@ -120,7 +199,8 @@ class AIAssistantEngine:
                     template="plotly_white"
                 )
                 explanation = f"Generated interactive scatter plot correlating `{col_x}` against `{col_y}`."
-            elif any(kw in q_lower for kw in ['trend', 'line', 'time', 'over time']) and date_cols:
+                chart_code = f"fig = px.scatter(df, x='{col_x}', y='{col_y}'" + (f", color='{matched_cat_col}'" if matched_cat_col else "") + ")"
+            elif _has_word(q_lower, ['trend', 'line', 'time', 'timeline', 'monthly', 'daily']) and date_cols:
                 d_col = date_cols[0]
                 df_sorted = self.df.sort_values(by=d_col)
                 fig = px.line(
@@ -129,6 +209,16 @@ class AIAssistantEngine:
                     template="plotly_white"
                 )
                 explanation = f"Rendered chronological time-series trajectory of `{matched_num_col}`."
+                chart_code = f"fig = px.line(df.sort_values('{d_col}'), x='{d_col}', y='{matched_num_col}')"
+            elif _has_word(q_lower, ['distribution', 'histogram', 'spread']) and matched_num_col:
+                fig = px.histogram(
+                    self.df, x=matched_num_col, nbins=30,
+                    title=f"Distribution of {matched_num_col}",
+                    template="plotly_white",
+                    color_discrete_sequence=["#0284C7"]
+                )
+                explanation = f"Generated 30-bin frequency distribution histogram for `{matched_num_col}`."
+                chart_code = f"fig = px.histogram(df, x='{matched_num_col}', nbins=30)"
             elif matched_cat_col and matched_num_col:
                 agg_df = self.df.groupby(matched_cat_col)[matched_num_col].sum().reset_index().sort_values(by=matched_num_col, ascending=False).head(10)
                 fig = px.bar(
@@ -139,6 +229,9 @@ class AIAssistantEngine:
                     template="plotly_white"
                 )
                 explanation = f"Plotted ranked aggregation of `{matched_num_col}` across top levels of `{matched_cat_col}`."
+                chart_code = (f"agg_df = df.groupby('{matched_cat_col}')['{matched_num_col}'].sum().reset_index()"
+                              f".sort_values('{matched_num_col}', ascending=False).head(10)\n"
+                              f"fig = px.bar(agg_df, x='{matched_cat_col}', y='{matched_num_col}')")
             elif matched_num_col:
                 fig = px.histogram(
                     self.df, x=matched_num_col, nbins=30,
@@ -147,6 +240,7 @@ class AIAssistantEngine:
                     color_discrete_sequence=["#0284C7"]
                 )
                 explanation = f"Generated 30-bin frequency distribution histogram for `{matched_num_col}`."
+                chart_code = f"fig = px.histogram(df, x='{matched_num_col}', nbins=30)"
 
             if fig:
                 fig.update_layout(margin=dict(l=30, r=30, t=50, b=30), height=380)
@@ -155,11 +249,11 @@ class AIAssistantEngine:
                     'chart': fig,
                     'table': None,
                     'rag_citations': rag_citations,
-                    'code_snippet': f"# Python / Plotly Code:\nimport plotly.express as px\nfig = px.bar(df.groupby('{matched_cat_col}')['{matched_num_col}'].sum().reset_index(), x='{matched_cat_col}', y='{matched_num_col}')\nfig.show()"
+                    'code_snippet': f"# Python / Plotly Code:\nimport plotly.express as px\n{chart_code}\nfig.show()"
                 }
 
-        # 2. INTENT: Top / Rank Grouping
-        if any(kw in q_lower for kw in ['top', 'highest', 'max', 'best', 'leading', 'rank']) and matched_cat_col and matched_num_col:
+        # 3. INTENT: Top / Rank Grouping
+        if _has_word(q_lower, ['top', 'highest', 'best', 'leading', 'rank', 'ranking', 'biggest', 'largest']) and matched_cat_col and matched_num_col:
             grouped = self.df.groupby(matched_cat_col)[matched_num_col].agg(['sum', 'mean', 'count']).reset_index()
             grouped = grouped.sort_values(by='sum', ascending=False).head(10)
             grouped.columns = [matched_cat_col, f"Total_{matched_num_col}", f"Avg_{matched_num_col}", "Record_Count"]
@@ -181,8 +275,9 @@ class AIAssistantEngine:
                 'code_snippet': f"top_df = df.groupby('{matched_cat_col}')['{matched_num_col}'].agg(['sum', 'mean', 'count']).reset_index().sort_values(by='sum', ascending=False).head(10)"
             }
 
-        # 3. INTENT: Statistical Summary / Average / Total
-        if any(kw in q_lower for kw in ['average', 'mean', 'avg', 'total', 'sum', 'stats', 'metrics', 'describe']):
+        # 4. INTENT: Statistical Summary / Average / Total
+        if _has_word(q_lower, ['average', 'mean', 'avg', 'total', 'sum', 'median', 'min', 'minimum', 'max', 'maximum',
+                               'std', 'deviation', 'stats', 'statistics', 'metric', 'summary', 'summarize', 'summarise', 'describe']):
             if matched_num_col:
                 series = self.df[matched_num_col].dropna()
                 mean_v = series.mean()
@@ -216,14 +311,14 @@ class AIAssistantEngine:
                     'code_snippet': f"df['{matched_num_col}'].describe()"
                 }
 
-        # 4. INTENT: Strategic Recommendations / Action Plan
-        if any(kw in q_lower for kw in ['recommend', 'strategy', 'action', 'insight', 'improve', 'advice']):
+        # 5. INTENT: Strategic Recommendations / Action Plan
+        if _has_word(q_lower, ['recommend', 'recommendation', 'strategy', 'strategic', 'action', 'insight', 'improve', 'improvement', 'advice', 'advise']):
             rec_text = (
                 f"### Strategic AI Recommendations Grounded in Telemetry\n\n"
                 f"1. **Cohort-Targeted Optimization**: Focus resources on the primary revenue-driving categories while auditing underperforming segments.\n"
                 f"2. **Continuous Monitoring on Covariates**: Capitalize on observed coupling in `{matched_num_col}` to model downstream fiscal impact.\n"
-                f"3. **Anomaly Boundary Triggers**: Establish real-time alerts for the top 5% extreme variance outliers to mitigate operational risk.\n"
-                f"4. **Data Hygiene Continuity**: Preserve standard nanosecond datetime normalization and defensive median imputation."
+                f"3. **Anomaly Boundary Triggers**: Establish alerts for the outliers flagged by Isolation Forest to mitigate operational risk.\n"
+                f"4. **Data Hygiene Continuity**: Keep datetime normalization and a consistent missing-value policy in future data loads."
             )
             return {
                 'text': rec_text,
@@ -231,36 +326,6 @@ class AIAssistantEngine:
                 'table': None,
                 'rag_citations': rag_citations,
                 'code_snippet': None
-            }
-
-        # 5. INTENT: Python / SQL Code Request
-        if any(kw in q_lower for kw in ['sql', 'code', 'python', 'pandas', 'query']):
-            code_str = (
-                f"# Python Pandas Query Snippet\n"
-                f"import pandas as pd\n\n"
-                f"# Group by '{matched_cat_col}' and aggregate '{matched_num_col}'\n"
-                f"summary_table = df.groupby('{matched_cat_col}')['{matched_num_col}'].agg([\n"
-                f"    ('Total', 'sum'),\n"
-                f"    ('Average', 'mean'),\n"
-                f"    ('Count', 'count')\n"
-                f"]).reset_index().sort_values(by='Total', ascending=False)\n\n"
-                f"print(summary_table.head(10))\n\n"
-                f"-- Equivalent ANSI SQL Query\n"
-                f"SELECT {matched_cat_col},\n"
-                f"       SUM({matched_num_col}) AS total_{matched_num_col.lower()},\n"
-                f"       AVG({matched_num_col}) AS avg_{matched_num_col.lower()},\n"
-                f"       COUNT(*) AS record_count\n"
-                f"FROM telemetry_table\n"
-                f"GROUP BY {matched_cat_col}\n"
-                f"ORDER BY total_{matched_num_col.lower()} DESC\n"
-                f"LIMIT 10;"
-            )
-            return {
-                'text': f"### Generated Production Query Code (Pandas & SQL)\nHere is the optimized snippet to extract this metric from your telemetry pipeline:",
-                'chart': None,
-                'table': None,
-                'rag_citations': rag_citations,
-                'code_snippet': code_str
             }
 
         # 6. INTENT: Natural-Language Data Filtering & Subset Retrieval (e.g. "give me patients with asthma")
@@ -311,7 +376,7 @@ class AIAssistantEngine:
                 'chart': fig,
                 'table': filt_df.head(50),
                 'rag_citations': rag_citations,
-                'code_snippet': f"# Filter dataframe for query: '{query}'\nfilt_df = df[{rules_str}]"
+                'code_snippet': f"# Filter dataframe for query: '{query}'\nfilt_df = df[{filter_res.get('pandas_expr') or 'df.index == df.index'}]"
             }
 
         # General RAG Grounded Answer Fallback
@@ -342,15 +407,62 @@ class AIAssistantEngine:
             'code_snippet': None
         }
 
+    def _count_only_code_response(self, cat_col: Optional[str], rag_citations: list) -> Dict[str, Any]:
+        """Code snippet for datasets without a numeric (or categorical) column to aggregate."""
+        if cat_col:
+            code_str = (
+                f"# Python Pandas Query Snippet\n"
+                f"import pandas as pd\n\n"
+                f"# No numeric column detected: count records per '{cat_col}'\n"
+                f"summary_table = df['{cat_col}'].value_counts().reset_index()\n"
+                f"summary_table.columns = ['{cat_col}', 'record_count']\n"
+                f"print(summary_table.head(10))\n\n"
+                f"-- Equivalent ANSI SQL Query\n"
+                f"SELECT {cat_col},\n"
+                f"       COUNT(*) AS record_count\n"
+                f"FROM telemetry_table\n"
+                f"GROUP BY {cat_col}\n"
+                f"ORDER BY record_count DESC\n"
+                f"LIMIT 10;"
+            )
+            text = "### Generated Query Code (Pandas & SQL)\nThis dataset has no numeric column to sum or average, so the snippet counts records per category:"
+        else:
+            code_str = (
+                "# Python Pandas Query Snippet\n"
+                "import pandas as pd\n\n"
+                "print(df.describe(include='all'))\n\n"
+                "-- Equivalent ANSI SQL Query\n"
+                "SELECT COUNT(*) AS record_count\n"
+                "FROM telemetry_table;"
+            )
+            text = "### Generated Query Code (Pandas & SQL)\nNo numeric or categorical columns were detected, so the snippet profiles the whole table:"
+        return {
+            'text': text,
+            'chart': None,
+            'table': None,
+            'rag_citations': rag_citations,
+            'code_snippet': code_str
+        }
+
     def _match_column(self, query_lower: str, candidate_cols: list) -> Optional[str]:
+        # Prefer a column whose full name appears, then one sharing a whole word with the query
+        # (whole words only, so 'age' does not match inside 'average').
         for c in candidate_cols:
-            c_clean = str(c).lower().replace('_', ' ')
-            if c_clean in query_lower:
+            if _has_phrase(query_lower, str(c).lower().replace('_', ' ')):
                 return c
-            for word in c_clean.split():
-                if len(word) > 2 and word in query_lower:
-                    return c
+        query_words = set(re.findall(r"[a-z0-9]+", query_lower))
+        for c in candidate_cols:
+            col_words = [w for w in re.findall(r"[a-z0-9]+", str(c).lower()) if len(w) > 2]
+            if any(w in query_words or w + 's' in query_words for w in col_words):
+                return c
         return None
+
+    def _is_quality_question(self, query_lower: str) -> bool:
+        """Data-quality questions: a strong keyword alone, or a weaker one used about the data."""
+        if _has_word(query_lower, ['accuracy', 'accurate', 'hygiene', 'quality', 'integrity', 'cleanliness']):
+            return True
+        return (_has_word(query_lower, ['clean', 'health', 'healthy', 'valid', 'validity', 'reliable', 'reliability', 'trustworthy'])
+                and _has_word(query_lower, ['data', 'dataset']))
 
     def _try_gemini_generation(self, user_query: str, chat_history: List[Dict[str, str]]) -> Optional[Dict[str, Any]]:
         try:
