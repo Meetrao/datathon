@@ -9,3 +9,4 @@ venv/
 uploaded_datasets/
 uploads/persistent_*
 *.parquet
+graphify-out/
