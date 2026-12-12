@@ -812,7 +812,7 @@ with tab2:
                 "Post-Clean Nulls": f"{post_clean_nulls:,}",
                 "Integrity Status": "No nulls" if post_clean_nulls == 0 else f"{post_clean_nulls:,} nulls remain"
             })
-        st.dataframe(pd.DataFrame(cleaning_audit_rows), use_container_width=True)
+        st.dataframe(pd.DataFrame(cleaning_audit_rows), width="stretch")
 
     with audit_subtab2:
         for step in cleaning_report['dag_steps']:
@@ -838,7 +838,7 @@ with tab2:
         export_kind = "Filtered" if filter_active else "Cleaned"
         export_prefix = "filtered" if filter_active else "cleaned"
         export_base = os.path.splitext(selected_dataset_name)[0]
-        st.dataframe(display_df.head(25), use_container_width=True)
+        st.dataframe(display_df.head(25), width="stretch")
         exp_col1, exp_col2 = st.columns(2)
         with exp_col1:
             csv_data = display_df.to_csv(index=False).encode('utf-8')
@@ -926,7 +926,7 @@ with tab3:
 
         try:
             fig_custom = plot_custom_user_chart(display_df, custom_chart_type, custom_x, custom_y, custom_color, custom_agg, z_param)
-            st.plotly_chart(fig_custom, key="custom_sandbox_chart", use_container_width=True)
+            st.plotly_chart(fig_custom, key="custom_sandbox_chart", width="stretch")
         except Exception as chart_err:
             st.warning(f"This column combination can't be drawn as a {custom_chart_type}: {chart_err}")
 
@@ -939,25 +939,25 @@ with tab3:
     with col_chart1:
         if col_types['numeric']:
             fig_num = plot_numeric_distribution(display_df, col_types['numeric'][0])
-            st.plotly_chart(fig_num, key="tab3_num_dist", use_container_width=True)
+            st.plotly_chart(fig_num, key="tab3_num_dist", width="stretch")
     with col_chart2:
         if col_types['categorical']:
             fig_cat = plot_categorical_counts(display_df, col_types['categorical'][0])
-            st.plotly_chart(fig_cat, key="tab3_cat_counts", use_container_width=True)
+            st.plotly_chart(fig_cat, key="tab3_cat_counts", width="stretch")
 
     col_chart3, col_chart4 = st.columns(2)
     with col_chart3:
         if col_types['date']:
             num_target = col_types['numeric'][0] if col_types['numeric'] else None
             fig_date = plot_date_trend(display_df, col_types['date'][0], num_target)
-            st.plotly_chart(fig_date, key="tab3_date_trend", use_container_width=True)
+            st.plotly_chart(fig_date, key="tab3_date_trend", width="stretch")
         elif len(col_types['numeric']) >= 2:
             fig_num2 = plot_numeric_distribution(display_df, col_types['numeric'][1])
-            st.plotly_chart(fig_num2, key="tab3_num_dist2", use_container_width=True)
+            st.plotly_chart(fig_num2, key="tab3_num_dist2", width="stretch")
     with col_chart4:
         if ml_results.get('correlation') and ml_results['correlation'].get('matrix') is not None:
             fig_corr = plot_correlation_heatmap(ml_results['correlation']['matrix'])
-            st.plotly_chart(fig_corr, key="tab3_corr_heatmap", use_container_width=True)
+            st.plotly_chart(fig_corr, key="tab3_corr_heatmap", width="stretch")
 
 # =========================================================
 # TAB 4: MACHINE LEARNING INSIGHTS
@@ -1017,7 +1017,7 @@ with tab4:
     with col_ml1:
         if ml_results.get('correlation') and ml_results['correlation'].get('matrix') is not None:
             fig_corr_ml = plot_correlation_heatmap(ml_results['correlation']['matrix'])
-            st.plotly_chart(fig_corr_ml, key="tab4_corr_heatmap", use_container_width=True)
+            st.plotly_chart(fig_corr_ml, key="tab4_corr_heatmap", width="stretch")
 
             if ml_results['correlation'].get('top_pairs'):
                 st.markdown("<b style='color:#0F172A; font-size:13px;'>TOP FEATURE CO-MOVEMENTS:</b>", unsafe_allow_html=True)
@@ -1027,7 +1027,7 @@ with tab4:
     with col_ml2:
         if ml_results.get('clustering') and ml_results['clustering'].get('pca_df') is not None:
             fig_pca = plot_cluster_scatter(ml_results['clustering']['pca_df'])
-            st.plotly_chart(fig_pca, key="tab4_pca_scatter", use_container_width=True)
+            st.plotly_chart(fig_pca, key="tab4_pca_scatter", width="stretch")
             
             st.markdown("<b style='color:#0F172A; font-size:13px;'>UNSUPERVISED SEGMENT PERSONAS:</b>", unsafe_allow_html=True)
             p_cols = st.columns(2)
@@ -1070,19 +1070,19 @@ with tab5:
     
     selected_quick_prompt = None
     with qp1:
-        if st.button("Top Drivers by Revenue", use_container_width=True):
+        if st.button("Top Drivers by Revenue", width="stretch"):
             selected_quick_prompt = "What are the top categories by revenue?"
     with qp2:
-        if st.button("Plot Distribution", use_container_width=True):
+        if st.button("Plot Distribution", width="stretch"):
             selected_quick_prompt = "Plot distribution of numeric features"
     with qp3:
-        if st.button("Identify Outliers", use_container_width=True):
+        if st.button("Identify Outliers", width="stretch"):
             selected_quick_prompt = "Explain the anomalies and outlier risks in this dataset"
     with qp4:
-        if st.button("Strategic Advice", use_container_width=True):
+        if st.button("Strategic Advice", width="stretch"):
             selected_quick_prompt = "Provide strategic executive recommendations for this data"
     with qp5:
-        if st.button("Generate SQL Code", use_container_width=True):
+        if st.button("Generate SQL Code", width="stretch"):
             selected_quick_prompt = "Generate SQL query to group and aggregate top metrics"
 
     st.markdown("<br>", unsafe_allow_html=True)
@@ -1094,9 +1094,9 @@ with tab5:
         else:
             st.markdown(f"<div class='chat-assistant-msg'><b>InsightAnalyst AI:</b><br>{msg['content']}</div>", unsafe_allow_html=True)
             if msg.get('chart') is not None:
-                st.plotly_chart(msg['chart'], use_container_width=True)
+                st.plotly_chart(msg['chart'], width="stretch")
             if msg.get('table') is not None:
-                st.dataframe(msg['table'], use_container_width=True)
+                st.dataframe(msg['table'], width="stretch")
             if msg.get('code'):
                 st.code(msg['code'], language="python")
 
