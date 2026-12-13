@@ -296,6 +296,100 @@ PERSISTENT_FILE = os.path.join(UPLOAD_DIR, "last_uploaded_dataset.csv")
 PERSISTENT_META = os.path.join(UPLOAD_DIR, "last_uploaded_meta.txt")
 PERSISTENT_SOURCE = os.path.join(UPLOAD_DIR, "last_source.txt")
 
+# ---------------------------------------------------------
+# Caching: Streamlit reruns this whole script on every click. File loading and the analysis
+# pipeline are cached on the file's identity (path + modification time + size) and on the
+# settings that affect their output, so ordinary clicks reuse earlier results.
+# - Loading/merging use st.cache_data (shared across sessions; these functions draw nothing).
+# - The pipeline uses a small per-session cache (PIPELINE_CACHE_SIZE results in session_state),
+#   because it drives a live progress bar, and Streamlit replays UI calls made inside
+#   st.cache_data functions, which breaks the page when a cached result is reused.
+#   Cached results are shared by reference across reruns, so code below must not mutate them.
+# ---------------------------------------------------------
+PIPELINE_CACHE_SIZE = 3
+
+def file_signature(path: str) -> tuple:
+    """Changes whenever the file is rewritten, so a stale cache entry is never served."""
+    stat = os.stat(path)
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def load_dataset(path: str, signature: tuple) -> pd.DataFrame:
+    lower = path.lower()
+    if lower.endswith('.parquet'):
+        return pd.read_parquet(path)
+    if lower.endswith(('.xlsx', '.xls')):
+        return pd.read_excel(path)
+    return safe_read_csv(path)
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def merge_uploads(paths: tuple, names: tuple, signatures: tuple) -> dict:
+    """Concatenates several uploads into one CSV on disk; returns its path and any parse errors."""
+    dfs, errors = [], []
+    for f_path, f_name, sig in zip(paths, names, signatures):
+        try:
+            temp_df = load_dataset(f_path, sig).copy()
+            temp_df['_source_file'] = f_name
+            dfs.append(temp_df)
+        except Exception as ex:
+            errors.append(f"Could not parse {f_name}: {ex}")
+    if not dfs:
+        return {'path': None, 'rows': 0, 'files': 0, 'errors': errors}
+    merged = pd.concat(dfs, ignore_index=True)
+    combined_path = os.path.join(UPLOAD_DIR, "merged_multi_upload.csv")
+    merged.to_csv(combined_path, index=False)
+    return {'path': combined_path, 'rows': len(merged), 'files': len(dfs), 'errors': errors}
+
+
+def run_pipeline(file_path: str, signature: tuple, use_batch: bool, batch_size: int, impute_policy: str,
+                 n_clusters: int, contamination: float, progress=None) -> dict:
+    """Full analysis pipeline. `progress(pct, text)` is called as each stage starts."""
+    report = progress or (lambda pct, text: None)
+    start = time.time()
+
+    report(0, "Loading dataset...")
+    raw_df = load_dataset(file_path, signature)
+    report(10, "Detecting schema & column types...")
+    col_types = detect_column_types(raw_df)
+
+    report(30, "Executing defensive cleaning & batch streaming...")
+    batch_telemetry = None
+    if use_batch:
+        def batch_callback(b_idx, total_b, cur_rows, tp, msg):
+            pct = min(65, int(30 + (b_idx / max(1, total_b)) * 35))
+            report(pct, f"Processing batch {b_idx}/{total_b} ({tp:,.0f} rows/s)...")
+
+        cleaned_df, cleaning_report, batch_telemetry = process_dataset_in_batches(
+            file_path, col_types, batch_size=batch_size, progress_callback=batch_callback,
+            impute_policy=impute_policy
+        )
+    else:
+        cleaned_df, cleaning_report = detect_and_clean(raw_df, col_types, impute_policy=impute_policy)
+
+    report(70, "Fitting KMeans clusters & anomaly trees...")
+    ml_results = run_ml_analysis(cleaned_df, col_types, n_clusters=n_clusters, contamination=contamination)
+
+    report(90, "Indexing semantic knowledge vectors in RAG...")
+    rag_engine = DatasetRAGEngine()
+    rag_engine.build_knowledge_base(cleaned_df, col_types, cleaning_report, ml_results, batch_telemetry)
+
+    report(100, "Synthesizing grounded executive brief...")
+    executive_brief = generate_executive_summary(cleaned_df, col_types, cleaning_report, ml_results, batch_telemetry, rag_engine)
+
+    return {
+        'raw_shape': raw_df.shape,
+        'col_types': col_types,
+        'cleaned_df': cleaned_df,
+        'cleaning_report': cleaning_report,
+        'batch_telemetry': batch_telemetry,
+        'ml_results': ml_results,
+        'rag_engine': rag_engine,
+        'executive_brief': executive_brief,
+        'compute_seconds': time.time() - start,
+    }
+
 # Preserve source selection
 has_saved_custom = os.path.exists(PERSISTENT_FILE)
 saved_source = "Practice Datasets"
@@ -324,8 +418,7 @@ data_source = st.sidebar.radio(
     on_change=on_source_change
 )
 
-raw_df = None
-selected_dataset_name = "q4_global_retail_telemetry.csv"
+selected_dataset_name= "q4_global_retail_telemetry.csv"
 active_file_path = None
 
 if data_source == "Practice Datasets":
@@ -343,8 +436,8 @@ if data_source == "Practice Datasets":
         active_file_path = os.path.join(SAMPLE_DIR, "sample_marketing.csv")
         selected_dataset_name = "marketing_attribution.csv"
         
-    if os.path.exists(active_file_path):
-        raw_df = safe_read_csv(active_file_path)
+    if not os.path.exists(active_file_path):
+        active_file_path = None
 
 else:
     uploaded_files = st.sidebar.file_uploader(
@@ -357,23 +450,22 @@ else:
         try:
             saved_paths = []
             file_names = []
+            # Only write an upload to disk when it is new or changed, not on every rerun
+            saved_uploads = st.session_state.setdefault('saved_uploads', {})
             for u_file in uploaded_files:
                 f_name = u_file.name
-                safe_name = f"uploaded_{f_name.replace(' ', '_')}"
+                safe_name = f"uploaded_{os.path.basename(f_name).replace(' ', '_')}"
                 f_path = os.path.join(UPLOAD_DIR, safe_name)
-                stream_file_to_disk(u_file, f_path)
+                upload_id = getattr(u_file, 'file_id', None) or f"{f_name}:{u_file.size}"
+                if saved_uploads.get(f_path) != upload_id or not os.path.exists(f_path):
+                    stream_file_to_disk(u_file, f_path)
+                    saved_uploads[f_path] = upload_id
                 saved_paths.append(f_path)
                 file_names.append(f_name)
 
             if len(saved_paths) == 1:
                 active_file_path = saved_paths[0]
                 selected_dataset_name = file_names[0]
-                if active_file_path.endswith('.csv'):
-                    raw_df = safe_read_csv(active_file_path)
-                elif active_file_path.endswith('.parquet'):
-                    raw_df = pd.read_parquet(active_file_path)
-                else:
-                    raw_df = pd.read_excel(active_file_path)
             else:
                 st.sidebar.markdown(f"**{len(saved_paths)} Files Ingested**")
                 multi_action = st.sidebar.radio(
@@ -383,51 +475,42 @@ else:
                 )
 
                 if multi_action == "🔗 Merge & Concatenate All Files":
-                    dfs = []
-                    for f_path, f_name in zip(saved_paths, file_names):
-                        try:
-                            if f_path.endswith('.csv'):
-                                temp_df = safe_read_csv(f_path)
-                            elif f_path.endswith('.parquet'):
-                                temp_df = pd.read_parquet(f_path)
-                            else:
-                                temp_df = pd.read_excel(f_path)
-                            temp_df['_source_file'] = f_name
-                            dfs.append(temp_df)
-                        except Exception as ex:
-                            st.sidebar.warning(f"Could not parse {f_name}: {ex}")
-
-                    if dfs:
-                        raw_df = pd.concat(dfs, ignore_index=True)
-                        combined_path = os.path.join(UPLOAD_DIR, "merged_multi_upload.csv")
-                        raw_df.to_csv(combined_path, index=False)
-                        active_file_path = combined_path
-                        selected_dataset_name = f"Merged ({len(dfs)} files: {', '.join(file_names[:2])}{'...' if len(file_names) > 2 else ''})"
-                        st.sidebar.success(f"Merged {len(dfs)} files into {len(raw_df):,} rows!")
+                    merge_res = merge_uploads(
+                        tuple(saved_paths), tuple(file_names), tuple(file_signature(fp) for fp in saved_paths)
+                    )
+                    for err in merge_res['errors']:
+                        st.sidebar.warning(err)
+                    if merge_res['path'] and not os.path.exists(merge_res['path']):
+                        # The merged file was removed since it was cached: rebuild it
+                        merge_uploads.clear()
+                        merge_res = merge_uploads(
+                            tuple(saved_paths), tuple(file_names), tuple(file_signature(fp) for fp in saved_paths)
+                        )
+                    if merge_res['path']:
+                        active_file_path = merge_res['path']
+                        selected_dataset_name = f"Merged ({merge_res['files']} files: {', '.join(file_names[:2])}{'...' if len(file_names) > 2 else ''})"
+                        st.sidebar.success(f"Merged {merge_res['files']} files into {merge_res['rows']:,} rows!")
                 else:
                     chosen_idx = st.sidebar.selectbox("Active File:", range(len(file_names)), format_func=lambda i: file_names[i])
                     active_file_path = saved_paths[chosen_idx]
                     selected_dataset_name = file_names[chosen_idx]
-                    if active_file_path.endswith('.csv'):
-                        raw_df = safe_read_csv(active_file_path)
-                    elif active_file_path.endswith('.parquet'):
-                        raw_df = pd.read_parquet(active_file_path)
-                    else:
-                        raw_df = pd.read_excel(active_file_path)
 
-            if raw_df is not None:
-                raw_df.to_csv(PERSISTENT_FILE, index=False)
-                with open(PERSISTENT_META, 'w', encoding='utf-8') as f:
-                    f.write(selected_dataset_name)
-                with open(PERSISTENT_SOURCE, 'w', encoding='utf-8') as f:
-                    f.write("Upload Custom File")
+            if active_file_path:
+                # Save a copy for the next session, only when the active dataset has changed
+                persist_key = (active_file_path, file_signature(active_file_path), selected_dataset_name)
+                if st.session_state.get('persisted_dataset_key') != persist_key or not os.path.exists(PERSISTENT_FILE):
+                    load_dataset(active_file_path, persist_key[1]).to_csv(PERSISTENT_FILE, index=False)
+                    with open(PERSISTENT_META, 'w', encoding='utf-8') as f:
+                        f.write(selected_dataset_name)
+                    with open(PERSISTENT_SOURCE, 'w', encoding='utf-8') as f:
+                        f.write("Upload Custom File")
+                    st.session_state['persisted_dataset_key'] = persist_key
         except Exception as e:
             st.sidebar.error(f"Error reading upload: {e}")
     else:
         if os.path.exists(PERSISTENT_FILE):
             try:
                 active_file_path = PERSISTENT_FILE
-                raw_df = safe_read_csv(PERSISTENT_FILE)
                 if os.path.exists(PERSISTENT_META):
                     with open(PERSISTENT_META, 'r', encoding='utf-8') as f:
                         selected_dataset_name = f.read().strip()
@@ -473,48 +556,48 @@ with st.sidebar.expander("Pipeline & Batch Settings", expanded=False):
 with st.sidebar.expander("AI Assistant API Key (Optional)", expanded=False):
     custom_gemini_key = st.text_input("Gemini API Key:", type="password", placeholder="AIzaSy...", help="Optional: Enables Gemini 2.0 reasoning or leave blank for local offline engine.")
 
-if raw_df is not None:
-    st.sidebar.markdown(f"<div style='background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px; margin-top:10px; font-size:12px; color:#475569;'><b>Dataset:</b> <code>{selected_dataset_name}</code><br><b>Dimensions:</b> {len(raw_df):,} rows · {len(raw_df.columns)} cols</div>", unsafe_allow_html=True)
-else:
+if not active_file_path or not os.path.exists(active_file_path):
     st.info("Please select a dataset or upload a file from the sidebar to begin analysis.")
     st.stop()
 
 # ---------------------------------------------------------
 # Run Pipeline Execution with Smooth Progress Indicator
 # ---------------------------------------------------------
-start_pipe_time = time.time()
+pipeline_key = (
+    active_file_path, file_signature(active_file_path),
+    "Batch Stream" in ingestion_mode, batch_size_choice, impute_policy,
+    n_clusters_input, contamination_input,
+)
+pipeline_cache = st.session_state.setdefault('pipeline_cache', {})
+pipeline = pipeline_cache.pop(pipeline_key, None)
+pipeline_was_cached = pipeline is not None
+if pipeline is None:
+    progress_box = st.empty()
+    try:
+        with progress_box.container():
+            p_bar = st.progress(0, text="Preparing analysis...")
+            pipeline = run_pipeline(*pipeline_key, progress=lambda pct, text: p_bar.progress(pct, text=text))
+    except Exception as pipeline_err:
+        progress_box.empty()
+        st.error(f"Could not analyze `{selected_dataset_name}`: {pipeline_err}")
+        st.stop()
+    progress_box.empty()
+# Most recently used last; drop the oldest beyond the limit
+pipeline_cache[pipeline_key] = pipeline
+while len(pipeline_cache) > PIPELINE_CACHE_SIZE:
+    pipeline_cache.pop(next(iter(pipeline_cache)))
 
-progress_box = st.empty()
-with progress_box.container():
-    p_bar = st.progress(0, text="Detecting schema & column types...")
-    col_types = detect_column_types(raw_df)
-    
-    p_bar.progress(30, text="Executing defensive cleaning & batch streaming...")
-    batch_telemetry = None
-    if active_file_path and os.path.exists(active_file_path) and "Batch Stream" in ingestion_mode:
-        def batch_callback(b_idx, total_b, cur_rows, tp, msg):
-            pct = min(65, int(30 + (b_idx / max(1, total_b)) * 35))
-            p_bar.progress(pct, text=f"Processing batch {b_idx}/{total_b} ({tp:,.0f} rows/s)...")
-        
-        cleaned_df, cleaning_report, batch_telemetry = process_dataset_in_batches(
-            active_file_path, col_types, batch_size=batch_size_choice, progress_callback=batch_callback,
-            impute_policy=impute_policy
-        )
-    else:
-        cleaned_df, cleaning_report = detect_and_clean(raw_df, col_types, impute_policy=impute_policy)
-    
-    p_bar.progress(70, text="Fitting KMeans clusters & anomaly trees...")
-    ml_results = run_ml_analysis(cleaned_df, col_types, n_clusters=n_clusters_input, contamination=contamination_input)
-    
-    p_bar.progress(90, text="Indexing semantic knowledge vectors in RAG...")
-    rag_engine = DatasetRAGEngine()
-    rag_engine.build_knowledge_base(cleaned_df, col_types, cleaning_report, ml_results, batch_telemetry)
-    
-    p_bar.progress(100, text="Synthesizing grounded executive brief...")
-    executive_brief = generate_executive_summary(cleaned_df, col_types, cleaning_report, ml_results, batch_telemetry, rag_engine)
+col_types = pipeline['col_types']
+cleaned_df = pipeline['cleaned_df']
+cleaning_report = pipeline['cleaning_report']
+batch_telemetry = pipeline['batch_telemetry']
+ml_results = pipeline['ml_results']
+rag_engine = pipeline['rag_engine']
+executive_brief = pipeline['executive_brief']
+pipe_latency = f"{pipeline['compute_seconds']:.2f}s" + (" (cached)" if pipeline_was_cached else "")
 
-progress_box.empty()
-pipe_latency = f"{(time.time() - start_pipe_time):.2f}s"
+raw_rows_count, raw_cols_count = pipeline['raw_shape']
+st.sidebar.markdown(f"<div style='background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px; margin-top:10px; font-size:12px; color:#475569;'><b>Dataset:</b> <code>{selected_dataset_name}</code><br><b>Dimensions:</b> {raw_rows_count:,} rows · {raw_cols_count} cols</div>", unsafe_allow_html=True)
 
 ai_assistant = AIAssistantEngine(
     cleaned_df, col_types, rag_engine, api_key=custom_gemini_key,
@@ -839,9 +922,25 @@ with tab2:
         export_prefix = "filtered" if filter_active else "cleaned"
         export_base = os.path.splitext(selected_dataset_name)[0]
         st.dataframe(display_df.head(25), width="stretch")
+        # Export bytes are rebuilt only when the data, settings or filter change, not on every click
+        export_key = (pipeline_key, filter_result['query'] if filter_active else "")
+        export_cache = st.session_state.get('export_cache')
+        if not export_cache or export_cache['key'] != export_key:
+            try:
+                parquet_bytes = display_df.to_parquet(index=False)
+            except Exception:
+                parquet_bytes = None
+            export_cache = {
+                'key': export_key,
+                'csv': display_df.to_csv(index=False).encode('utf-8'),
+                'parquet': parquet_bytes,
+            }
+            st.session_state['export_cache'] = export_cache
+        csv_data = export_cache['csv']
+        parquet_data = export_cache['parquet']
+
         exp_col1, exp_col2 = st.columns(2)
         with exp_col1:
-            csv_data = display_df.to_csv(index=False).encode('utf-8')
             st.download_button(
                 label=f"Download {export_kind} Dataset (.CSV)",
                 data=csv_data,
@@ -850,8 +949,7 @@ with tab2:
                 key="dl_cleaned_csv_btn"
             )
         with exp_col2:
-            try:
-                parquet_data = display_df.to_parquet(index=False)
+            if parquet_data is not None:
                 st.download_button(
                     label=f"Download {export_kind} Dataset (.Parquet)",
                     data=parquet_data,
@@ -859,8 +957,6 @@ with tab2:
                     mime="application/octet-stream",
                     key="dl_cleaned_parquet_btn"
                 )
-            except Exception:
-                pass
 
 # =========================================================
 # TAB 3: AUTO VISUAL DASHBOARD
