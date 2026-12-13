@@ -86,7 +86,8 @@ flowchart TD
 
 ```text
 ├── app.py                      # Main Streamlit Application & Multi-Tab Interface
-├── requirements.txt            # Python Dependencies
+├── requirements.txt            # Python Dependencies (minimum versions)
+├── requirements-lock.txt       # Exact tested versions of every package
 ├── .streamlit/
 │   └── config.toml             # Custom Enterprise UI Theme & Server Configurations
 ├── sample_data/                # Built-in Datasets for Instant Demo & Testing
@@ -117,9 +118,10 @@ cd datathon
 ```
 
 ### 2. Set Up Virtual Environment
+Python 3.12 is recommended (tested on 3.12 and 3.15).
 ```bash
 # Create virtual environment
-python3 -m venv venv
+python3.12 -m venv venv
 
 # Activate on macOS/Linux:
 source venv/bin/activate
@@ -129,9 +131,16 @@ source venv/bin/activate
 ```
 
 ### 3. Install Dependencies
+Install the exact package versions the app was tested with:
 ```bash
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements-lock.txt
+```
+To get the newest versions allowed by `requirements.txt` instead, run `pip install -r requirements.txt`.
+
+If you change `requirements.txt`, regenerate the lock file with [uv](https://docs.astral.sh/uv/):
+```bash
+uv pip compile requirements.txt --universal --python-version 3.12 -o requirements-lock.txt
 ```
 
 ### 4. (Optional) Set Google Gemini API Key
