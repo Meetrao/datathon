@@ -62,7 +62,7 @@ def _kpi_html(label: str, value, unit: str = "", note: str = "", tone: str = "ne
 def kpi_row(items: list) -> None:
     """Metric tiles in one row of equal height. Each item is a dict with label, value and
     optionally unit, note and tone; a tone other than neutral shows the note as a coloured chip."""
-    html(f"<div class='ia-kpi-grid'>{''.join(_kpi_html(**item) for item in items)}</div>")
+    html(f"<div class='ia-kpi-wrap'><div class='ia-kpi-grid'>{''.join(_kpi_html(**item) for item in items)}</div></div>")
 
 
 def plural(n, word: str, plural_word: str = "") -> str:

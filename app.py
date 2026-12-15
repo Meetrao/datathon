@@ -532,7 +532,7 @@ with tab2:
         dict(label="Text values cleaned", value=f"{cleaning_report['string_tokens_sanitized']:,}",
              note="Trimmed and title-cased"),
         dict(label="Date columns parsed", value=len(cleaning_report['dates_converted']),
-             unit="columns", note="Converted to UTC datetime"),
+             unit="column" if len(cleaning_report['dates_converted']) == 1 else "columns", note="Converted to UTC datetime"),
     ])
 
     # Batch Telemetry Cards (If active)
@@ -675,7 +675,7 @@ with tab3:
     if filter_active:
         html(f"""
         <div class='ia-banner'>
-            <div><b>Filter active</b>{filter_result['summary']}</div>
+            <div><b>Filter active</b>{md_inline(filter_result['summary'])}</div>
             {chip(f"<b>{filter_result['filtered_count']:,}</b> of {filter_result['original_count']:,} rows · {filter_result['percentage']}%", 'accent')}
         </div>""")
     else:
