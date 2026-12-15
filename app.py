@@ -554,7 +554,7 @@ with st.sidebar.expander("Pipeline & Batch Settings", expanded=False):
     contamination_input = st.slider("Contamination Alpha", min_value=0.01, max_value=0.15, value=0.05, step=0.01)
 
 with st.sidebar.expander("AI Assistant API Key (Optional)", expanded=False):
-    custom_gemini_key = st.text_input("Gemini API Key:", type="password", placeholder="AIzaSy...", help="Optional: Enables Gemini 2.0 reasoning or leave blank for local offline engine.")
+    custom_gemini_key = st.text_input("Gemini API Key:", type="password", placeholder="AIzaSy...", help="Optional: Enables Gemini reasoning or leave blank for local offline engine.")
 
 if not active_file_path or not os.path.exists(active_file_path):
     st.info("Please select a dataset or upload a file from the sidebar to begin analysis.")
