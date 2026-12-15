@@ -487,7 +487,7 @@ with tab1:
     st.write("")
     act_col, _ = st.columns([1, 2])
     with act_col:
-        html_dossier_bytes = generate_html_dossier(cleaned_df, col_types, cleaning_report, ml_results, executive_brief).encode('utf-8')
+        html_dossier_bytes = generate_html_dossier(cleaned_df, col_types, cleaning_report, ml_results, executive_brief, dataset_name=selected_dataset_name).encode('utf-8')
         st.download_button(
             label="Download executive dossier (HTML)",
             data=html_dossier_bytes,
