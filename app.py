@@ -27,11 +27,14 @@ from utils.ui import inject_css, html, chip, md_inline, plural, section_header, 
 # ---------------------------------------------------------
 # Page config
 # ---------------------------------------------------------
+ASSETS_DIR = os.path.join(os.path.dirname(__file__), 'assets')
+
 st.set_page_config(
-    page_title="InsightAnalyst AI - Enterprise Data Engine",
-    page_icon="⚡",
+    page_title="InsightAnalyst AI",
+    page_icon=os.path.join(ASSETS_DIR, "favicon.png"),
     layout="wide",
-    initial_sidebar_state="expanded"
+    # "auto" opens the sidebar on desktop and keeps it closed on phones, where it would cover the page
+    initial_sidebar_state="auto"
 )
 
 # Styles live in styles/app.css
@@ -40,14 +43,11 @@ inject_css()
 # ---------------------------------------------------------
 # Sidebar Controls & Decluttered Navigation
 # ---------------------------------------------------------
-html("""
-<div class='ia-brand'>
-    <div class='ia-logo'>IA</div>
-    <div>
-        <div class='ia-brand-name'>InsightAnalyst AI</div>
-        <div class='ia-brand-sub'>Data diagnostics · v4.0.0</div>
-    </div>
-</div>""", target=st.sidebar)
+# Full logo in the sidebar; the mark alone shows when the sidebar is collapsed
+st.logo(os.path.join(ASSETS_DIR, "logo.svg"), icon_image=os.path.join(ASSETS_DIR, "logo-mark.svg"), size="large")
+# Anchor for the back-to-top button
+html("<div id='ia-top'></div>")
+html("<div class='ia-brand-sub'>Data diagnostics · v4.0.0</div>", target=st.sidebar)
 
 SAMPLE_DIR = os.path.join(os.path.dirname(__file__), 'sample_data')
 UPLOAD_DIR = os.path.join(os.path.dirname(__file__), 'uploaded_datasets')
@@ -458,7 +458,7 @@ with tab1:
              note=f"{n_num} numeric · {n_cat} categorical · {n_date} date"),
         dict(label="Hygiene score", value=cleaning_report['hygiene_score'],
              note=f"{cleaning_report['total_nulls_imputed']:,} cells filled in", tone=health_tone),
-        dict(label="Outliers", value=f"{out_cnt:,}", unit="rows",
+        dict(label="Outliers", value=f"{out_cnt:,}", unit="row" if out_cnt == 1 else "rows",
              note=f"{out_pct:.1f}% of rows flagged", tone="critical" if out_cnt else "good"),
     ])
 
@@ -485,8 +485,7 @@ with tab1:
     </div>""")
 
     st.write("")
-    act_col, _ = st.columns([1, 2])
-    with act_col:
+    with st.container(horizontal=True):
         html_dossier_bytes = generate_html_dossier(cleaned_df, col_types, cleaning_report, ml_results, executive_brief, dataset_name=selected_dataset_name).encode('utf-8')
         st.download_button(
             label="Download executive dossier (HTML)",
@@ -635,8 +634,7 @@ with tab2:
         csv_data = export_cache['csv']
         parquet_data = export_cache['parquet']
 
-        exp_col1, exp_col2, _ = st.columns([1, 1, 2])
-        with exp_col1:
+        with st.container(horizontal=True):
             st.download_button(
                 label=f"Download {export_kind} CSV",
                 data=csv_data,
@@ -644,10 +642,8 @@ with tab2:
                 mime="text/csv",
                 key="dl_cleaned_csv_btn",
                 type="primary",
-                icon=":material/download:",
-                width="stretch"
+                icon=":material/download:"
             )
-        with exp_col2:
             if parquet_data is not None:
                 st.download_button(
                     label=f"Download {export_kind} Parquet",
@@ -655,8 +651,7 @@ with tab2:
                     file_name=f"{export_prefix}_{export_base}.parquet",
                     mime="application/octet-stream",
                     key="dl_cleaned_parquet_btn",
-                    icon=":material/download:",
-                    width="stretch"
+                    icon=":material/download:"
                 )
 
 # =========================================================
@@ -773,7 +768,7 @@ with tab4:
              note=f"{n_num} numeric · {len(cleaned_df.columns) - n_num} encoded"),
         dict(label="Cluster inertia", value=clust_info['inertia'] if clust_info else "N/A",
              note=f"Silhouette {clust_info['silhouette'] if clust_info else 'N/A'}"),
-        dict(label="Anomalies", value=f"{out_cnt:,}", unit="rows",
+        dict(label="Anomalies", value=f"{out_cnt:,}", unit="row" if out_cnt == 1 else "rows",
              note=f"{out_pct:.2f}% of rows", tone="critical" if out_cnt else "good"),
         dict(label="Explained variance", value=f"{clust_info['explained_variance']:.1f}%" if clust_info else "N/A",
              note="First two PCA dimensions"),
@@ -846,11 +841,11 @@ with tab5:
         ("Strategy", "Provide strategic executive recommendations for this data", ":material/lightbulb:"),
         ("Write SQL", "Generate SQL query to group and aggregate top metrics", ":material/code:"),
     ]
-    with st.container(key="quick_prompts"):
-        for qp_col, (label, prompt, icon) in zip(st.columns(len(quick_prompts)), quick_prompts):
-            with qp_col:
-                if st.button(label, icon=icon, width="stretch", key=f"qp_{label}"):
-                    selected_quick_prompt = prompt
+    # A horizontal container wraps the pills onto new lines on narrow screens
+    with st.container(key="quick_prompts", horizontal=True, gap="small"):
+        for label, prompt, icon in quick_prompts:
+            if st.button(label, icon=icon, key=f"qp_{label}"):
+                selected_quick_prompt = prompt
 
     st.write("")
 
@@ -895,3 +890,6 @@ with tab5:
         if st.button("Clear conversation", key="clear_chat_history_btn", icon=":material/delete_sweep:"):
             st.session_state['chat_messages'] = [st.session_state['chat_messages'][0]]
             st.rerun()
+
+# Floating back-to-top button (scrolls smoothly; see styles/app.css)
+html("<a class='ia-totop' href='#ia-top' aria-label='Back to top' title='Back to top'>↑</a>")
