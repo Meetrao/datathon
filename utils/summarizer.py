@@ -1,5 +1,6 @@
 import re
 from html import escape
+from pathlib import Path
 import pandas as pd
 from datetime import datetime, timezone
 from typing import Optional
@@ -68,6 +69,18 @@ def generate_executive_summary(
         'total_knowledge_chunks': rag_brief.get('total_knowledge_chunks', len(rag_engine.chunks))
     }
 
+_LOGO_MARK_PATH = Path(__file__).resolve().parent.parent / "assets" / "logo-mark.svg"
+
+
+def _logo_mark(size: int = 28) -> str:
+    """The logo mark as inline SVG, so the dossier stays a single self-contained file."""
+    try:
+        svg = _LOGO_MARK_PATH.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    return svg.replace('width="64" height="64"', f'width="{size}" height="{size}"', 1)
+
+
 # Series colours match utils/theme.py so segments look the same in the app and the dossier
 _SERIES = ["#257DE0", "#F47230", "#00B894", "#F2A600", "#EE7FAC", "#008A17", "#6A4CE2", "#EC4647"]
 
@@ -113,9 +126,9 @@ code { background: var(--surface-2); border: 1px solid var(--border); border-rad
 
 .masthead { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; flex-wrap: wrap; margin-bottom: 32px; }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 18px; }
-.logo { width: 28px; height: 28px; border-radius: 8px; color: #fff; font-size: 12px; font-weight: 700;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, #6366F1 0%, #4F46E5 45%, #7C3AED 100%); }
+.brand svg { flex-shrink: 0; display: block; }
+.brand { color: var(--ink); font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
+.brand-ai { color: var(--accent); }
 .eyebrow { font-size: 12px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: .08em; }
 h1 { font-size: 30px; line-height: 1.2; letter-spacing: -.03em; margin: 6px 0 8px; }
 .dataset { font-size: 15px; color: var(--ink-2); word-break: break-all; }
@@ -331,7 +344,7 @@ def generate_html_dossier(
 <div class="page">
   <header class="masthead">
     <div>
-      <div class="brand"><span class="logo">IA</span>InsightAnalyst AI</div>
+      <div class="brand">{_logo_mark(28)}<span>InsightAnalyst <span class="brand-ai">AI</span></span></div>
       <div class="eyebrow">Executive dossier</div>
       <h1>Data diagnostics report</h1>
       {dataset_line}

@@ -76,48 +76,22 @@ section[data-testid="stSidebar"] {
     background: var(--ia-surface) !important;
     border-right: 1px solid var(--ia-border) !important;
 }
-section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
-    padding-top: 0.5rem;
+[data-testid="stSidebarLogo"] {
+    height: 34px !important;
+    max-width: 100%;
+}
+[data-testid="stHeaderLogo"] {
+    height: 28px !important;
 }
 section[data-testid="stSidebar"] label p {
     font-size: 13px !important;
     font-weight: 500 !important;
     color: var(--ia-ink-2) !important;
 }
-.ia-brand {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 4px 0 18px;
-    margin-bottom: 14px;
-    border-bottom: 1px solid var(--ia-border);
-}
-.ia-logo {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
-    background: linear-gradient(135deg, #6366F1 0%, #4F46E5 45%, #7C3AED 100%);
-    box-shadow: 0 6px 16px -6px rgba(79, 70, 229, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #FFFFFF;
-    font-weight: 700;
-    font-size: 15px;
-    letter-spacing: -0.04em;
-    flex-shrink: 0;
-}
-.ia-brand-name {
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--ia-ink);
-    letter-spacing: -0.02em;
-    line-height: 1.2;
-}
 .ia-brand-sub {
     font-size: 12px;
     color: var(--ia-ink-3);
-    margin-top: 2px;
+    margin: -6px 0 4px;
 }
 .ia-side-label {
     font-size: 11px;
@@ -233,7 +207,13 @@ section[data-testid="stSidebar"] label p {
     box-shadow: none !important;
     width: fit-content;
     max-width: 100%;
-    overflow-x: auto;
+    /* Wrap onto a second row when space runs out, rather than side-scrolling */
+    flex-wrap: wrap;
+    overflow: visible;
+}
+.stTabs [data-testid="stTabsScrollLeft"],
+.stTabs [data-testid="stTabsScrollRight"] {
+    display: none !important;
 }
 .stTabs [role="tablist"]::after,
 .stTabs [role="tablist"]::before,
@@ -918,4 +898,177 @@ section[data-testid="stSidebar"] [data-testid="stExpander"] summary p {
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
+}
+
+
+/* =========================================================
+   Scrolling
+   ========================================================= */
+html,
+[data-testid="stMain"],
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"],
+[data-testid="stDataFrame"] div {
+    scroll-behavior: smooth;
+}
+[data-testid="stMain"] {
+    overscroll-behavior-y: contain;
+    scroll-padding-top: 72px;
+}
+/* Thin, quiet scrollbars */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: #CBD2DC transparent;
+}
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+    background: #CBD2DC;
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover { background: #A9B2C0; background-clip: content-box; border: 3px solid transparent; }
+
+/* The top anchor takes no space */
+[data-testid="stElementContainer"]:has(#ia-top) {
+    margin: 0 !important;
+    height: 0 !important;
+}
+
+/* Back-to-top button */
+.ia-totop {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 999;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--ia-surface);
+    border: 1px solid var(--ia-border);
+    box-shadow: var(--ia-shadow-md);
+    color: var(--ia-ink) !important;
+    font-size: 18px;
+    font-weight: 600;
+    text-decoration: none !important;
+    transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.ia-totop:hover {
+    transform: translateY(-2px);
+    background: var(--ia-accent);
+    border-color: var(--ia-accent);
+    color: #FFFFFF !important;
+}
+@supports (animation-timeline: scroll()) {
+    .stApp { timeline-scope: --ia-page; }
+    [data-testid="stMain"] { scroll-timeline: --ia-page block; }
+    .ia-totop {
+        animation: ia-totop-reveal linear both;
+        animation-timeline: --ia-page;
+        animation-range: 0 320px;
+    }
+    @keyframes ia-totop-reveal {
+        0%, 40% { opacity: 0; visibility: hidden; transform: translateY(8px) scale(0.9); }
+        100% { opacity: 1; visibility: visible; transform: none; }
+    }
+}
+/* Keep it clear of the chat box on the Assistant tab */
+.stApp:has([data-testid="stChatInput"]) .ia-totop {
+    bottom: 104px;
+}
+
+/* =========================================================
+   Motion
+   ========================================================= */
+@keyframes ia-fade-up {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}
+.stTabs [data-testid="stTabPanel"] > div {
+    animation: ia-fade-up 0.25s ease both;
+}
+.ia-kpi, .ia-brief, .ia-health {
+    animation: ia-fade-up 0.3s ease both;
+}
+@media (prefers-reduced-motion: reduce) {
+    html, [data-testid="stMain"] { scroll-behavior: auto; }
+    *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+/* =========================================================
+   Responsive
+   ========================================================= */
+/* Tablets and small laptops */
+@media (max-width: 1024px) {
+    .block-container {
+        padding-left: 1.5rem !important;
+        padding-right: 1.5rem !important;
+    }
+    .ia-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ia-topbar-title { font-size: 20px; }
+}
+
+/* Phones */
+@media (max-width: 640px) {
+    .block-container {
+        padding: 1rem 0.9rem 5rem !important;
+    }
+    .ia-topbar { gap: 10px; margin-bottom: 14px; }
+    .ia-topbar-title { font-size: 18px; }
+    .ia-topbar-meta { gap: 6px; }
+    .ia-chip { font-size: 11.5px; padding: 5px 9px; }
+
+    .stTabs [role="tablist"] {
+        width: 100%;
+        border-radius: 12px !important;
+    }
+    .stTabs [data-testid="stTab"] { padding: 7px 11px !important; }
+    .stTabs [data-testid="stTab"] p { font-size: 13px !important; }
+    .stTabs [data-testid="stTabPanel"] { padding-top: 18px !important; }
+
+    .ia-section { margin-bottom: 14px; gap: 10px; }
+    .ia-section > div { width: 100%; }
+    .ia-section-title { font-size: 19px; }
+    .ia-section-sub { font-size: 13px; }
+    .ia-health { min-width: 0; width: 100%; }
+
+    .ia-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .ia-kpi { min-height: 0; padding: 14px; }
+    .ia-kpi-label { font-size: 12px; }
+    .ia-kpi-value { font-size: 22px; margin-top: 6px; }
+    .ia-kpi-unit { font-size: 12px; }
+    .ia-kpi-note, .ia-kpi .ia-chip { font-size: 11.5px; }
+
+    .ia-brief { padding: 18px 16px; }
+    .ia-brief-text { font-size: 14px; }
+
+    .ia-step { flex-wrap: wrap; padding: 12px 14px; }
+    .ia-step-side { width: 100%; padding-left: 46px; }
+
+    .ia-banner { font-size: 13px; }
+
+    [data-testid="stChatMessage"] [data-testid="stChatMessageContent"] { padding: 12px 14px; font-size: 13.5px; }
+    [data-testid="stChatMessage"] [aria-label="Chat message from user"] { max-width: 88%; }
+    [data-testid="stChatMessageAvatarCustom"] { width: 28px !important; height: 28px !important; }
+
+    .stDownloadButton, .stDownloadButton > button { width: 100%; }
+
+    .ia-totop { right: 14px; bottom: 16px; width: 38px; height: 38px; }
+    .stApp:has([data-testid="stChatInput"]) .ia-totop { bottom: 92px; }
+}
+
+/* Very small phones */
+@media (max-width: 380px) {
+    .ia-kpi-grid { grid-template-columns: 1fr; }
+}
+
+/* Touch screens: the chart toolbar would sit on top of chart titles */
+@media (hover: none) {
+    [data-testid="stPlotlyChart"] .modebar-container { display: none !important; }
 }
