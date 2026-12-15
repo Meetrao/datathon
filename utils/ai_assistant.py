@@ -7,6 +7,7 @@ import plotly.graph_objects as go
 from typing import Dict, Any, List, Optional
 from utils.rag_engine import DatasetRAGEngine
 from utils.query_engine import filter_dataset_by_nl
+from utils.theme import TEMPLATE as CHART_TEMPLATE, PRIMARY as CHART_PRIMARY
 
 # Stable (GA) Gemini model; set GEMINI_MODEL to use another one.
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
@@ -199,7 +200,7 @@ class AIAssistantEngine:
                     self.df, x=col_x, y=col_y,
                     color=matched_cat_col if matched_cat_col else None,
                     title=f"Scatter Analysis: {col_x} vs {col_y}",
-                    template="plotly_white"
+                    template=CHART_TEMPLATE
                 )
                 explanation = f"Generated interactive scatter plot correlating `{col_x}` against `{col_y}`."
                 chart_code = f"fig = px.scatter(df, x='{col_x}', y='{col_y}'" + (f", color='{matched_cat_col}'" if matched_cat_col else "") + ")"
@@ -209,7 +210,7 @@ class AIAssistantEngine:
                 fig = px.line(
                     df_sorted, x=d_col, y=matched_num_col,
                     title=f"Temporal Trend: {matched_num_col} over {d_col}",
-                    template="plotly_white"
+                    template=CHART_TEMPLATE
                 )
                 explanation = f"Rendered chronological time-series trajectory of `{matched_num_col}`."
                 chart_code = f"fig = px.line(df.sort_values('{d_col}'), x='{d_col}', y='{matched_num_col}')"
@@ -217,8 +218,8 @@ class AIAssistantEngine:
                 fig = px.histogram(
                     self.df, x=matched_num_col, nbins=30,
                     title=f"Distribution of {matched_num_col}",
-                    template="plotly_white",
-                    color_discrete_sequence=["#0284C7"]
+                    template=CHART_TEMPLATE,
+                    color_discrete_sequence=[CHART_PRIMARY]
                 )
                 explanation = f"Generated 30-bin frequency distribution histogram for `{matched_num_col}`."
                 chart_code = f"fig = px.histogram(df, x='{matched_num_col}', nbins=30)"
@@ -226,10 +227,9 @@ class AIAssistantEngine:
                 agg_df = self.df.groupby(matched_cat_col)[matched_num_col].sum().reset_index().sort_values(by=matched_num_col, ascending=False).head(10)
                 fig = px.bar(
                     agg_df, x=matched_cat_col, y=matched_num_col,
-                    color=matched_num_col,
-                    color_continuous_scale="Blues",
+                    color_discrete_sequence=[CHART_PRIMARY],
                     title=f"Top {matched_cat_col} by {matched_num_col}",
-                    template="plotly_white"
+                    template=CHART_TEMPLATE
                 )
                 explanation = f"Plotted ranked aggregation of `{matched_num_col}` across top levels of `{matched_cat_col}`."
                 chart_code = (f"agg_df = df.groupby('{matched_cat_col}')['{matched_num_col}'].sum().reset_index()"
@@ -239,8 +239,8 @@ class AIAssistantEngine:
                 fig = px.histogram(
                     self.df, x=matched_num_col, nbins=30,
                     title=f"Distribution of {matched_num_col}",
-                    template="plotly_white",
-                    color_discrete_sequence=["#0284C7"]
+                    template=CHART_TEMPLATE,
+                    color_discrete_sequence=[CHART_PRIMARY]
                 )
                 explanation = f"Generated 30-bin frequency distribution histogram for `{matched_num_col}`."
                 chart_code = f"fig = px.histogram(df, x='{matched_num_col}', nbins=30)"
@@ -367,8 +367,8 @@ class AIAssistantEngine:
                     fig = px.histogram(
                         filt_df, x=target_num, nbins=20,
                         title=f"Filtered Cohort Distribution ({target_num})",
-                        template="plotly_white",
-                        color_discrete_sequence=["#0284C7"]
+                        template=CHART_TEMPLATE,
+                        color_discrete_sequence=[CHART_PRIMARY]
                     )
                     fig.update_layout(margin=dict(l=30, r=30, t=50, b=30), height=320)
                 except Exception:

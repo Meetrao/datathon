@@ -1,10 +1,18 @@
 [theme]
 base = "light"
-primaryColor = "#0284C7"
-backgroundColor = "#F8FAFC"
-secondaryBackgroundColor = "#FFFFFF"
+primaryColor = "#4F46E5"
+backgroundColor = "#F6F7F9"
+secondaryBackgroundColor = "#F1F3F6"
 textColor = "#0F172A"
-font = "sans serif"
+font = "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif"
+codeFont = "'JetBrains Mono', ui-monospace, monospace"
+baseRadius = "10px"
+borderColor = "#E6E8EC"
+showWidgetBorder = true
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F7F9"
 
 [server]
 headless = true

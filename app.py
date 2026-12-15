@@ -21,9 +21,11 @@ from utils.dashboard import (
 )
 from utils.summarizer import generate_executive_summary, generate_html_dossier
 from utils.query_engine import filter_dataset_by_nl
+from utils.theme import SERIES
+from utils.ui import inject_css, html, chip, md_inline, plural, section_header, subhead, kpi_row, score_tone
 
 # ---------------------------------------------------------
-# Page Config & Modern Clean Enterprise Theme Setup
+# Page config
 # ---------------------------------------------------------
 st.set_page_config(
     page_title="InsightAnalyst AI - Enterprise Data Engine",
@@ -32,262 +34,20 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Enforce Clean Modern Theme Overrides across OS & Browsers
-st.markdown("""
-<style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
-    /* Global Typography & Layout */
-    html, body, [data-testid="stAppViewContainer"], .stApp {
-        background-color: #F8FAFC !important;
-        color: #0F172A !important;
-        font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
-        letter-spacing: -0.01em;
-    }
-    
-    header[data-testid="stHeader"] {
-        background-color: transparent !important;
-        z-index: 1 !important;
-    }
-    
-    .block-container {
-        padding-top: 2.5rem !important;
-        padding-bottom: 3rem !important;
-        max-width: 96% !important;
-    }
-    
-    /* Top Navigation Bar */
-    .top-status-bar {
-        display: flex !important;
-        align-items: center !important;
-        justify-content: space-between !important;
-        background: #FFFFFF !important;
-        border: 1px solid rgba(226, 232, 240, 0.9) !important;
-        border-radius: 12px !important;
-        padding: 14px 22px !important;
-        margin-bottom: 24px !important;
-        box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.03) !important;
-    }
-    .status-chip-green {
-        background: #ECFDF5 !important;
-        color: #059669 !important;
-        border: 1px solid #A7F3D0 !important;
-        font-size: 12px !important;
-        font-weight: 700 !important;
-        padding: 4px 12px !important;
-        border-radius: 20px !important;
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-    }
-    .status-chip-blue {
-        background: #EFF6FF !important;
-        color: #2563EB !important;
-        border: 1px solid #BFDBFE !important;
-        font-size: 12px !important;
-        font-weight: 700 !important;
-        padding: 4px 12px !important;
-        border-radius: 20px !important;
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-    }
-    .version-chip {
-        background: #F1F5F9 !important;
-        color: #334155 !important;
-        font-size: 11px !important;
-        font-weight: 700 !important;
-        padding: 4px 10px !important;
-        border-radius: 6px !important;
-        border: 1px solid #E2E8F0 !important;
-        margin-right: 8px !important;
-        letter-spacing: 0.5px;
-        text-transform: uppercase;
-    }
-    
-    /* Clean Sidebar Styling */
-    section[data-testid="stSidebar"] {
-        background-color: #FFFFFF !important;
-        border-right: 1px solid #F1F5F9 !important;
-        box-shadow: 2px 0 12px rgba(0, 0, 0, 0.02) !important;
-    }
-    section[data-testid="stSidebar"] h1,
-    section[data-testid="stSidebar"] h2,
-    section[data-testid="stSidebar"] h3 {
-        color: #0F172A !important;
-        font-weight: 800 !important;
-        letter-spacing: -0.02em;
-    }
-    
-    /* Cards & Containers */
-    .saas-card {
-        background: #FFFFFF !important;
-        border: 1px solid rgba(226, 232, 240, 0.8) !important;
-        border-radius: 12px !important;
-        padding: 20px 22px !important;
-        box-shadow: 0 4px 16px -2px rgba(15, 23, 42, 0.03) !important;
-        margin-bottom: 16px !important;
-        transition: transform 0.2s ease, box-shadow 0.2s ease;
-    }
-    .saas-card:hover {
-        border-color: #CBD5E1 !important;
-        box-shadow: 0 6px 24px -4px rgba(15, 23, 42, 0.06) !important;
-    }
-    
-    /* KPI Metric Cards */
-    .kpi-title {
-        font-size: 11.5px;
-        font-weight: 700;
-        color: #64748B !important;
-        text-transform: uppercase;
-        letter-spacing: 0.6px;
-        margin-bottom: 6px;
-    }
-    .kpi-val {
-        font-size: 28px;
-        font-weight: 800;
-        color: #0F172A !important;
-        letter-spacing: -0.02em;
-        line-height: 1.1;
-    }
-    .kpi-sub {
-        font-size: 12px;
-        color: #059669 !important;
-        font-weight: 600;
-        margin-top: 6px;
-    }
-    .kpi-sub-red {
-        font-size: 12px;
-        color: #E11D48 !important;
-        font-weight: 600;
-        margin-top: 6px;
-    }
-    
-    /* Executive Brief Card */
-    .brief-card {
-        background: linear-gradient(180deg, #FFFFFF 0%, #FAFCFF 100%) !important;
-        border: 1px solid #E2E8F0 !important;
-        border-radius: 14px !important;
-        padding: 24px 28px !important;
-        box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04) !important;
-    }
-    .brief-title {
-        font-size: 17px;
-        font-weight: 800;
-        color: #0F172A !important;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-    }
-    .brief-sub-box {
-        background: #FFFFFF !important;
-        border: 1px solid #E2E8F0 !important;
-        border-radius: 10px !important;
-        padding: 16px 18px !important;
-        font-size: 13px !important;
-        line-height: 1.6 !important;
-        color: #334155 !important;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02) !important;
-    }
-
-    /* RAG Chunk Card */
-    .rag-chunk-card {
-        background: #FFFFFF !important;
-        border: 1px solid #E2E8F0 !important;
-        border-left: 4px solid #0284C7 !important;
-        border-radius: 8px !important;
-        padding: 14px 18px !important;
-        margin-bottom: 12px !important;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02) !important;
-    }
-
-    /* Chat Message Bubbles */
-    .chat-user-msg {
-        background: #0284C7 !important;
-        color: #FFFFFF !important;
-        border-radius: 14px 14px 2px 14px !important;
-        padding: 14px 18px !important;
-        margin: 10px 0 10px auto !important;
-        max-width: 80% !important;
-        box-shadow: 0 2px 8px rgba(2, 132, 199, 0.2) !important;
-        font-size: 14px !important;
-        line-height: 1.5 !important;
-    }
-    .chat-assistant-msg {
-        background: #FFFFFF !important;
-        border: 1px solid #E2E8F0 !important;
-        color: #0F172A !important;
-        border-radius: 14px 14px 14px 2px !important;
-        padding: 18px 22px !important;
-        margin: 10px auto 10px 0 !important;
-        max-width: 92% !important;
-        box-shadow: 0 4px 16px -2px rgba(15, 23, 42, 0.04) !important;
-        font-size: 14px !important;
-        line-height: 1.6 !important;
-    }
-
-    /* Modern Tabs Header */
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 6px !important;
-        border-bottom: 1px solid #E2E8F0 !important;
-        background-color: transparent !important;
-        padding-bottom: 4px !important;
-    }
-    .stTabs [data-baseweb="tab"] {
-        font-weight: 600 !important;
-        font-size: 13.5px !important;
-        color: #64748B !important;
-        padding: 10px 18px !important;
-        border-radius: 8px !important;
-        background-color: transparent !important;
-        border: none !important;
-        transition: all 0.15s ease-in-out !important;
-    }
-    .stTabs [data-baseweb="tab"]:hover {
-        color: #0F172A !important;
-        background-color: #F1F5F9 !important;
-    }
-    .stTabs [aria-selected="true"] {
-        color: #0284C7 !important;
-        background-color: #EFF6FF !important;
-        font-weight: 700 !important;
-        border: none !important;
-    }
-
-    /* DAG Step Execution Cards */
-    .dag-card {
-        background: #FFFFFF !important;
-        border: 1px solid #E2E8F0 !important;
-        border-radius: 10px !important;
-        padding: 14px 18px !important;
-        margin-bottom: 10px !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: space-between !important;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02) !important;
-    }
-    .dag-num {
-        font-size: 13px !important;
-        font-weight: 800 !important;
-        color: #0284C7 !important;
-        background: #EFF6FF !important;
-        border: 1px solid #BFDBFE !important;
-        border-radius: 50% !important;
-        width: 30px !important;
-        height: 30px !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        margin-right: 14px !important;
-    }
-</style>
-""", unsafe_allow_html=True)
+# Styles live in styles/app.css
+inject_css()
 
 # ---------------------------------------------------------
 # Sidebar Controls & Decluttered Navigation
 # ---------------------------------------------------------
-st.sidebar.markdown("<h3 style='margin-bottom:2px;'>⚡ InsightAnalyst AI</h3>", unsafe_allow_html=True)
-st.sidebar.caption("Enterprise Telemetry Engine v4.0.0")
+html("""
+<div class='ia-brand'>
+    <div class='ia-logo'>IA</div>
+    <div>
+        <div class='ia-brand-name'>InsightAnalyst AI</div>
+        <div class='ia-brand-sub'>Data diagnostics · v4.0.0</div>
+    </div>
+</div>""", target=st.sidebar)
 
 SAMPLE_DIR = os.path.join(os.path.dirname(__file__), 'sample_data')
 UPLOAD_DIR = os.path.join(os.path.dirname(__file__), 'uploaded_datasets')
@@ -410,7 +170,7 @@ def on_source_change():
     with open(PERSISTENT_SOURCE, 'w', encoding='utf-8') as f:
         f.write(new_src)
 
-st.sidebar.markdown("<br>", unsafe_allow_html=True)
+html("<div class='ia-side-label'>Data</div>", target=st.sidebar)
 data_source = st.sidebar.radio(
     "Data Source:",
     ["Practice Datasets", "Upload Custom File"],
@@ -537,6 +297,7 @@ if st.session_state.get('clear_saved_error'):
     st.sidebar.error(st.session_state.pop('clear_saved_error'))
 
 # Clean Collapsible Settings
+html("<div class='ia-side-label'>Settings</div>", target=st.sidebar)
 with st.sidebar.expander("Pipeline & Batch Settings", expanded=False):
     ingestion_mode = st.selectbox(
         "Ingestion Pipeline:",
@@ -597,7 +358,12 @@ executive_brief = pipeline['executive_brief']
 pipe_latency = f"{pipeline['compute_seconds']:.2f}s" + (" (cached)" if pipeline_was_cached else "")
 
 raw_rows_count, raw_cols_count = pipeline['raw_shape']
-st.sidebar.markdown(f"<div style='background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px; margin-top:10px; font-size:12px; color:#475569;'><b>Dataset:</b> <code>{selected_dataset_name}</code><br><b>Dimensions:</b> {raw_rows_count:,} rows · {raw_cols_count} cols</div>", unsafe_allow_html=True)
+html(f"""
+<div class='ia-side-dataset'>
+    <div class='ia-eyebrow' style='margin:0 0 6px;'>Active dataset</div>
+    <div class='ia-side-dataset-name'>{selected_dataset_name}</div>
+    <div class='ia-side-dataset-meta'>{raw_rows_count:,} rows · {raw_cols_count} columns (raw)</div>
+</div>""", target=st.sidebar)
 
 ai_assistant = AIAssistantEngine(
     cleaned_df, col_types, rag_engine, api_key=custom_gemini_key,
@@ -620,23 +386,29 @@ raw_rows = cleaning_report['initial_shape'][0]
 retained_pct = (cleaning_report['final_shape'][0] / raw_rows * 100.0) if raw_rows else 100.0
 
 # ---------------------------------------------------------
-# Top Navigation & Status Bar Header
+# Top bar: dataset title and run status
 # ---------------------------------------------------------
-batch_badge = f"<span class='status-chip-blue'>Batch Stream ({batch_telemetry['batch_count']} Chunks)</span>" if batch_telemetry else "<span class='status-chip-green'>Direct Stream</span>"
+try:
+    health_score = float(str(cleaning_report['hygiene_score']).rstrip('%'))
+except ValueError:
+    health_score = 0.0
+health_tone = score_tone(health_score)
 
-st.markdown(f"""
-<div class='top-status-bar'>
-    <div style='display:flex; align-items:center; gap:10px;'>
-        <span class='version-chip'>v4.0.0</span>
-        {batch_badge}
-        <span style='font-size:13px; color:#334155; font-weight:600;'>{selected_dataset_name} <span style='color:#64748B; font-weight:400;'>({len(cleaned_df):,} rows · {len(cleaned_df.columns)} cols)</span></span>
+stream_chip = (chip(f"Batch stream · <b>{plural(batch_telemetry['batch_count'], 'chunk')}</b>", "accent")
+               if batch_telemetry else chip("Direct stream", "accent"))
+html(f"""
+<div class='ia-topbar'>
+    <div>
+        <div class='ia-topbar-eyebrow'>Analyzing</div>
+        <div class='ia-topbar-title'>{selected_dataset_name}</div>
     </div>
-    <div style='display:flex; align-items:center; gap:8px;'>
-        <span style='font-size:12px; color:#64748B;'>Compute:</span>
-        <span style='font-size:12px; color:#0F172A; font-weight:700;'>{pipe_latency}</span>
+    <div class='ia-topbar-meta'>
+        {chip(f"<b>{len(cleaned_df):,}</b> rows · <b>{len(cleaned_df.columns)}</b> columns", dot=False)}
+        {stream_chip}
+        {chip(f"Health <b>{cleaning_report['hygiene_score']}</b>", health_tone)}
+        {chip(f"Computed in <b>{pipe_latency}</b>", dot=False)}
     </div>
-</div>
-""", unsafe_allow_html=True)
+</div>""")
 
 # The filter box lives in the Visual Dashboard tab, but its value is applied here, before any tab is
 # drawn, so every tab (including the Data Audit downloads) sees the same filtered rows.
@@ -645,220 +417,145 @@ display_df = filter_result['filtered_df']
 filter_active = bool(filter_result['applied_rules'])
 
 # Main Dashboard Navigation Tabs
+# A key keeps the open tab across reruns (e.g. after a chat message)
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "Executive Summary",
-    "Data Audit & Cleaning",
-    "Auto Visual Dashboard",
-    "Machine Learning Insights",
-    "Conversational Assistant"
-])
+    ":material/insights: Executive Summary",
+    ":material/cleaning_services: Data Audit & Cleaning",
+    ":material/bar_chart: Visual Dashboard",
+    ":material/hub: Machine Learning",
+    ":material/forum: Assistant"
+], key="main_tabs", on_change="rerun")
 
 # =========================================================
 # TAB 1: EXECUTIVE SUMMARY (RAG GROUNDED)
 # =========================================================
 with tab1:
-    col_header, col_health = st.columns([3.2, 1])
-    with col_header:
-        st.markdown("<h2 style='color:#0F172A; font-weight:800; margin-bottom:2px;'>Automated Diagnostic & RAG Executive Synthesis</h2>", unsafe_allow_html=True)
-        st.markdown(f"<span style='color:#64748B; font-size:13px;'>RAG Vector Memory · Ingested {len(cleaned_df):,} rows · <b>{rag_engine.chunks.__len__()} Semantic Knowledge Vectors Indexed</b></span>", unsafe_allow_html=True)
-    with col_health:
-        st.markdown(f"""
-        <div style='background:#ECFDF5; border:1px solid #A7F3D0; border-radius:12px; padding:10px 14px; text-align:center;'>
-            <div style='font-size:11px; font-weight:700; color:#047857; text-transform:uppercase; letter-spacing:0.5px;'>DATASET HEALTH</div>
-            <div style='font-size:24px; font-weight:800; color:#059669;'>{cleaning_report['hygiene_score']}</div>
-            <div style='font-size:10.5px; color:#065F46; font-weight:600;'>{health_label}</div>
+    health_card = f"""
+    <div class='ia-health'>
+        <div class='ia-health-row'>
+            <span class='ia-health-label'>Dataset health</span>
+            {chip(health_label, health_tone)}
         </div>
-        """, unsafe_allow_html=True)
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    # 4 Key Metrics
-    k1, k2, k3, k4 = st.columns(4)
-    with k1:
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>CLEANED VOLUME</div>
-            <div class='kpi-val'>{cleaning_report['final_shape'][0]:,}</div>
-            <div class='kpi-sub'>{retained_pct:.1f}% Retained · -{cleaning_report['duplicates_removed']} Dups</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with k2:
-        n_num = len(col_types.get('numeric', []))
-        n_cat = len(col_types.get('categorical', []))
-        n_date = len(col_types.get('date', []))
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>FEATURES PROFILED</div>
-            <div class='kpi-val'>{len(cleaned_df.columns)} Total</div>
-            <div style='font-size:11.5px; color:#64748B; margin-top:6px;'>{n_num} Continuous · {n_cat} Groups · {n_date} Dates</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with k3:
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>DATA HYGIENE SCORE</div>
-            <div class='kpi-val' style='color:#059669;'>{cleaning_report['hygiene_score']}</div>
-            <div class='kpi-sub'>+{cleaning_report['total_nulls_imputed']:,} Imputed Cells</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with k4:
-        out_cnt = ml_results['outliers']['count'] if ml_results.get('outliers') else 0
-        out_pct = ml_results['outliers']['percentage'] if ml_results.get('outliers') else 0.0
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>OUTLIER ANOMALIES</div>
-            <div class='kpi-val' style='color:#E11D48;'>{out_cnt:,} <span style='font-size:14px; color:#64748B;'>pts</span></div>
-            <div class='kpi-sub-red'>{out_pct:.1f}% Contamination Cut</div>
-        </div>
-        """, unsafe_allow_html=True)
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    # AI Executive Brief Card (RAG-backed)
-    st.markdown(f"""
-    <div class='brief-card'>
-        <div class='brief-title'>
-            <span>AI Executive Brief (RAG Knowledge Engine)</span>
-            <span class='status-chip-green'>{len(rag_engine.chunks)} Knowledge Vectors</span>
-        </div>
-        <p style='font-size:14px; color:#1E293B; margin-top:12px; line-height:1.65;'>{executive_brief['main_narrative']}</p>
-        <div style='display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-top:16px;'>
-            <div class='brief-sub-box'>
-                <b style='color:#0284C7; font-size:12px; letter-spacing:0.5px;'>INGESTION & VELOCITY FOOTPRINT</b><br>
-                <span style='color:#475569;'>{executive_brief['ingestion']}</span>
-            </div>
-            <div class='brief-sub-box'>
-                <b style='color:#059669; font-size:12px; letter-spacing:0.5px;'>PRIMARY METRIC COVARIANCE</b><br>
-                <span style='color:#475569;'>{executive_brief['driver']}</span>
-            </div>
-            <div class='brief-sub-box'>
-                <b style='color:#7C3AED; font-size:12px; letter-spacing:0.5px;'>BEHAVIORAL SEGMENT COHORTS</b><br>
-                <span style='color:#475569;'>{executive_brief['segmentation']}</span>
-            </div>
-            <div class='brief-sub-box'>
-                <b style='color:#E11D48; font-size:12px; letter-spacing:0.5px;'>OUTLIER RISK & CONTAMINATION</b><br>
-                <span style='color:#475569;'>{executive_brief['outlier']}</span>
-            </div>
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    # Download Dossier Action
-    html_dossier_bytes = generate_html_dossier(cleaned_df, col_types, cleaning_report, ml_results, executive_brief).encode('utf-8')
-    st.download_button(
-        label="📥 Download Executive Brief Dossier (.HTML)",
-        data=html_dossier_bytes,
-        file_name=f"Executive_Dossier_{selected_dataset_name}.html",
-        mime="text/html",
-        key="download_dossier_top"
+        <div class='ia-meter ia-meter--{health_tone}'><span style='width:{max(min(health_score, 100), 0):.0f}%'></span></div>
+        <div class='ia-health-value'>{cleaning_report['hygiene_score']}</div>
+    </div>"""
+    section_header(
+        "Executive summary",
+        f"Automated diagnosis of {len(cleaned_df):,} rows, grounded in {len(rag_engine.chunks)} indexed knowledge chunks.",
+        health_card
     )
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    # 4 Key Metrics
+    n_num = len(col_types.get('numeric', []))
+    n_cat = len(col_types.get('categorical', []))
+    n_date = len(col_types.get('date', []))
+    out_cnt = ml_results['outliers']['count'] if ml_results.get('outliers') else 0
+    out_pct = ml_results['outliers']['percentage'] if ml_results.get('outliers') else 0.0
+    kpi_row([
+        dict(label="Clean rows", value=f"{cleaning_report['final_shape'][0]:,}",
+             note=f"{retained_pct:.1f}% of raw rows kept", tone="good"),
+        dict(label="Columns profiled", value=len(cleaned_df.columns),
+             note=f"{n_num} numeric · {n_cat} categorical · {n_date} date"),
+        dict(label="Hygiene score", value=cleaning_report['hygiene_score'],
+             note=f"{cleaning_report['total_nulls_imputed']:,} cells filled in", tone=health_tone),
+        dict(label="Outliers", value=f"{out_cnt:,}", unit="rows",
+             note=f"{out_pct:.1f}% of rows flagged", tone="critical" if out_cnt else "good"),
+    ])
 
+    # AI Executive Brief Card (RAG-backed)
+    brief_items = [
+        ("Ingestion & speed", executive_brief['ingestion'], SERIES[0]),
+        ("Main driver", executive_brief['driver'], SERIES[2]),
+        ("Segments", executive_brief['segmentation'], SERIES[6]),
+        ("Outlier risk", executive_brief['outlier'], SERIES[1]),
+    ]
+    brief_grid = "".join(
+        f"<div class='ia-brief-item'><div class='ia-brief-item-label'><span class='ia-dot' style='background:{color}'></span>{label}</div>"
+        f"<div class='ia-brief-item-text'>{md_inline(text)}</div></div>"
+        for label, text, color in brief_items
+    )
+    html(f"""
+    <div class='ia-brief'>
+        <div class='ia-brief-head'>
+            <div class='ia-brief-title'><span class='ia-spark'>✦</span>AI executive brief</div>
+            {chip(f"{len(rag_engine.chunks)} knowledge chunks", "accent")}
+        </div>
+        <p class='ia-brief-text'>{md_inline(executive_brief['main_narrative'])}</p>
+        <div class='ia-brief-grid'>{brief_grid}</div>
+    </div>""")
+
+    st.write("")
+    act_col, _ = st.columns([1, 2])
+    with act_col:
+        html_dossier_bytes = generate_html_dossier(cleaned_df, col_types, cleaning_report, ml_results, executive_brief).encode('utf-8')
+        st.download_button(
+            label="Download executive dossier (HTML)",
+            data=html_dossier_bytes,
+            file_name=f"Executive_Dossier_{selected_dataset_name}.html",
+            mime="text/html",
+            key="download_dossier_top",
+            type="primary",
+            icon=":material/download:"
+        )
+
+    st.write("")
     # RAG Vector Inspector
-    with st.expander(f"🔍 Inspect RAG Vector Knowledge Base ({len(rag_engine.chunks)} Semantic Vectors Indexed)", expanded=False):
+    with st.expander(f"Knowledge base · {len(rag_engine.chunks)} indexed chunks", icon=":material/database:", expanded=False):
         for chunk in rag_engine.chunks:
-            st.markdown(f"""
-            <div class='rag-chunk-card'>
-                <div style='display:flex; justify-content:space-between; align-items:center;'>
-                    <b style='color:#0284C7; font-size:13px;'>[{chunk.chunk_id}] {chunk.title}</b>
-                    <span class='badge-num'>{chunk.category}</span>
+            html(f"""
+            <div class='ia-chunk'>
+                <div class='ia-chunk-head'>
+                    <div class='ia-chunk-title'><span class='ia-chunk-id'>{chunk.chunk_id}</span>{chunk.title}</div>
+                    {chip(chunk.category, dot=False)}
                 </div>
-                <p style='font-size:12.5px; color:#475569; margin-top:6px; line-height:1.5;'>{chunk.content}</p>
-            </div>
-            """, unsafe_allow_html=True)
+                <p class='ia-chunk-text'>{md_inline(chunk.content)}</p>
+            </div>""")
 
 # =========================================================
 # TAB 2: DATA AUDIT & BATCH TELEMETRY
 # =========================================================
 with tab2:
-    st.markdown("<h2 style='color:#0F172A; font-weight:800; margin-bottom:2px;'>Defensive Cleaning Pipeline & Batch Telemetry</h2>", unsafe_allow_html=True)
-    st.markdown(f"<span style='color:#64748B; font-size:13px;'>Automated imputations, schema validation, and deduplication · <b>Latency: {cleaning_report['execution_ms']}</b></span>", unsafe_allow_html=True)
-    
-    st.markdown("<br>", unsafe_allow_html=True)
+    section_header(
+        "Data audit & cleaning",
+        "Duplicate removal, missing-value handling, text cleanup and date parsing.",
+        chip(f"Ran in <b>{cleaning_report['execution_ms']}</b>", dot=False)
+    )
 
-    # Cleaning Metrics
-    v1, v2, v3, v4 = st.columns(4)
-    with v1:
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>VOLUME DELTA</div>
-            <div class='kpi-val'>{cleaning_report['final_shape'][0]:,} <span style='font-size:13px; color:#64748B;'>/ {cleaning_report['initial_shape'][0]:,} raw</span></div>
-            <div class='kpi-sub-red'>-{cleaning_report['duplicates_removed']} Duplicates Dropped</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with v2:
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>{'ROWS DROPPED' if impute_policy == 'Drop Incomplete Rows' else 'CELLS IMPUTED'}</div>
-            <div class='kpi-val' style='color:#0284C7;'>{cleaning_report.get('rows_dropped_incomplete', 0) if impute_policy == 'Drop Incomplete Rows' else cleaning_report['total_nulls_imputed']:,} <span style='font-size:13px; color:#64748B;'>{'rows' if impute_policy == 'Drop Incomplete Rows' else 'cells'}</span></div>
-            <div class='kpi-sub'>{impute_policy}</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with v3:
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>STRING TOKENS SANITIZED</div>
-            <div class='kpi-val' style='color:#059669;'>{cleaning_report['string_tokens_sanitized']:,}</div>
-            <div class='kpi-sub'>Trim + TitleCase</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with v4:
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>DATETIME COERCIONS</div>
-            <div class='kpi-val' style='color:#7C3AED;'>{len(cleaning_report['dates_converted'])} Col</div>
-            <div style='font-size:11.5px; color:#64748B; margin-top:6px;'>datetime64[ns] UTC</div>
-        </div>
-        """, unsafe_allow_html=True)
+    drop_mode = impute_policy == 'Drop Incomplete Rows'
+    kpi_row([
+        dict(label="Rows after cleaning", value=f"{cleaning_report['final_shape'][0]:,}",
+             unit=f"/ {cleaning_report['initial_shape'][0]:,}",
+             note=f"{plural(cleaning_report['duplicates_removed'], 'duplicate')} dropped",
+             tone="critical" if cleaning_report['duplicates_removed'] else "good"),
+        dict(label="Rows dropped" if drop_mode else "Cells filled in",
+             value=f"{(cleaning_report.get('rows_dropped_incomplete', 0) if drop_mode else cleaning_report['total_nulls_imputed']):,}",
+             unit="rows" if drop_mode else "cells", note=impute_policy),
+        dict(label="Text values cleaned", value=f"{cleaning_report['string_tokens_sanitized']:,}",
+             note="Trimmed and title-cased"),
+        dict(label="Date columns parsed", value=len(cleaning_report['dates_converted']),
+             unit="columns", note="Converted to UTC datetime"),
+    ])
 
     # Batch Telemetry Cards (If active)
     if batch_telemetry:
-        st.markdown("<br>", unsafe_allow_html=True)
-        st.markdown("<b style='color:#0F172A; font-size:14px;'>⚡ High-Throughput Batch Stream Telemetry</b>", unsafe_allow_html=True)
-        b1, b2, b3, b4 = st.columns(4)
-        with b1:
-            st.markdown(f"""
-            <div class='saas-card'>
-                <div class='kpi-title'>BATCH CHUNKS</div>
-                <div class='kpi-val' style='color:#0284C7;'>{batch_telemetry['batch_count']}</div>
-                <div style='font-size:11.5px; color:#64748B; margin-top:6px;'>Chunk: {batch_telemetry['batch_size']:,} rows</div>
-            </div>
-            """, unsafe_allow_html=True)
-        with b2:
-            st.markdown(f"""
-            <div class='saas-card'>
-                <div class='kpi-title'>THROUGHPUT</div>
-                <div class='kpi-val' style='color:#059669;'>{batch_telemetry['avg_throughput_rows_sec']:,.0f}</div>
-                <div style='font-size:11.5px; color:#64748B; margin-top:6px;'>rows/sec ({batch_telemetry['throughput_mb_sec']:.2f} MB/s)</div>
-            </div>
-            """, unsafe_allow_html=True)
-        with b3:
-            st.markdown(f"""
-            <div class='saas-card'>
-                <div class='kpi-title'>BUFFER SIZE</div>
-                <div class='kpi-val'>{batch_telemetry['file_size_mb']:.2f} <span style='font-size:13px; color:#64748B;'>MB</span></div>
-                <div class='kpi-sub'>Memory Safe Buffer</div>
-            </div>
-            """, unsafe_allow_html=True)
-        with b4:
-            st.markdown(f"""
-            <div class='saas-card'>
-                <div class='kpi-title'>PARQUET CACHE</div>
-                <div class='kpi-val' style='color:#7C3AED;'>{'Saved' if batch_telemetry.get('cached_parquet_path') else 'Not Saved'}</div>
-                <div style='font-size:11.5px; color:#64748B; margin-top:6px;'>Snappy Compression</div>
-            </div>
-            """, unsafe_allow_html=True)
+        subhead("Batch stream")
+        kpi_row([
+            dict(label="Chunks", value=batch_telemetry['batch_count'],
+                 note=f"{batch_telemetry['batch_size']:,} rows per chunk"),
+            dict(label="Throughput", value=f"{batch_telemetry['avg_throughput_rows_sec']:,.0f}", unit="rows/s",
+                 note=f"{batch_telemetry['throughput_mb_sec']:.2f} MB/s"),
+            dict(label="File size", value=f"{batch_telemetry['file_size_mb']:.2f}", unit="MB",
+                 note="Read in memory-safe chunks"),
+            dict(label="Parquet cache", value="Saved" if batch_telemetry.get('cached_parquet_path') else "Not saved",
+                 note="Snappy compression"),
+        ])
 
-    st.markdown("<br>", unsafe_allow_html=True)
-
+    st.write("")
     # Sub-tabs for Audit Views
     audit_subtab1, audit_subtab2, audit_subtab3 = st.tabs([
-        "📋 Column Breakdown & Imputations",
-        "🔄 Pipeline DAG Trail",
-        "📥 Data Preview & Export"
+        "Column breakdown",
+        "Pipeline steps",
+        "Preview & export"
     ])
 
     with audit_subtab1:
@@ -888,37 +585,36 @@ with tab2:
                 strategy_desc = "String Sanitization & TitleCase"
 
             cleaning_audit_rows.append({
-                "Feature Column": col,
-                "Inferred Schema": inferred_t,
-                "Cells Imputed": f"{imputed_cnt:,}",
-                "Defensive Strategy Applied": strategy_desc,
-                "Post-Clean Nulls": f"{post_clean_nulls:,}",
-                "Integrity Status": "No nulls" if post_clean_nulls == 0 else f"{post_clean_nulls:,} nulls remain"
+                "Column": col,
+                "Detected type": inferred_t,
+                "Cells filled": imputed_cnt,
+                "Strategy": strategy_desc,
+                "Nulls after": post_clean_nulls,
+                "Status": "✓ No nulls" if post_clean_nulls == 0 else f"⚠ {post_clean_nulls:,} nulls remain"
             })
-        st.dataframe(pd.DataFrame(cleaning_audit_rows), width="stretch")
+        st.dataframe(pd.DataFrame(cleaning_audit_rows), width="stretch", hide_index=True)
 
     with audit_subtab2:
-        for step in cleaning_report['dag_steps']:
-            st.markdown(f"""
-            <div class='dag-card'>
-                <div style='display:flex; align-items:center;'>
-                    <div class='dag-num'>{step['step_num']}</div>
+        steps_html = "".join(f"""
+            <div class='ia-step'>
+                <div class='ia-step-main'>
+                    <div class='ia-step-num'>{step['step_num']}</div>
                     <div>
-                        <b style='color:#0F172A; font-size:13.5px;'>{step['title']}</b> <span class='badge-num'>{step['tag']}</span><br>
-                        <span style='font-size:12.5px; color:#64748B;'>{step['desc']}</span>
+                        <div class='ia-step-title'>{step['title']} {chip(step['tag'], dot=False)}</div>
+                        <div class='ia-step-desc'>{step['desc']}</div>
                     </div>
                 </div>
-                <div>
-                    <span class='status-chip-green'>{step['badge']}</span>
-                    <span style='font-size:11px; color:#94A3B8; margin-left:8px;'>{step['latency']}</span>
+                <div class='ia-step-side'>
+                    {chip(step['badge'], 'good')}
+                    <span class='ia-step-latency'>{step['latency']}</span>
                 </div>
-            </div>
-            """, unsafe_allow_html=True)
+            </div>""" for step in cleaning_report['dag_steps'])
+        html(f"<div class='ia-steps'>{steps_html}</div>")
 
     with audit_subtab3:
         if filter_active:
-            st.info(f"Natural-language filter active (set in the Auto Visual Dashboard tab): {filter_result['summary']}")
-        export_kind = "Filtered" if filter_active else "Cleaned"
+            st.info(f"Natural-language filter active (set in the Visual Dashboard tab): {filter_result['summary']}", icon=":material/filter_alt:")
+        export_kind = "filtered" if filter_active else "cleaned"
         export_prefix = "filtered" if filter_active else "cleaned"
         export_base = os.path.splitext(selected_dataset_name)[0]
         st.dataframe(display_df.head(25), width="stretch")
@@ -939,267 +635,242 @@ with tab2:
         csv_data = export_cache['csv']
         parquet_data = export_cache['parquet']
 
-        exp_col1, exp_col2 = st.columns(2)
+        exp_col1, exp_col2, _ = st.columns([1, 1, 2])
         with exp_col1:
             st.download_button(
-                label=f"Download {export_kind} Dataset (.CSV)",
+                label=f"Download {export_kind} CSV",
                 data=csv_data,
                 file_name=f"{export_prefix}_{export_base}.csv",
                 mime="text/csv",
-                key="dl_cleaned_csv_btn"
+                key="dl_cleaned_csv_btn",
+                type="primary",
+                icon=":material/download:",
+                width="stretch"
             )
         with exp_col2:
             if parquet_data is not None:
                 st.download_button(
-                    label=f"Download {export_kind} Dataset (.Parquet)",
+                    label=f"Download {export_kind} Parquet",
                     data=parquet_data,
                     file_name=f"{export_prefix}_{export_base}.parquet",
                     mime="application/octet-stream",
-                    key="dl_cleaned_parquet_btn"
+                    key="dl_cleaned_parquet_btn",
+                    icon=":material/download:",
+                    width="stretch"
                 )
 
 # =========================================================
 # TAB 3: AUTO VISUAL DASHBOARD
 # =========================================================
 with tab3:
-    st.markdown("<h2 style='color:#0F172A; font-weight:800; margin-bottom:2px;'>Adaptive Visual Dashboard Engine</h2>", unsafe_allow_html=True)
-    st.markdown(f"<span style='color:#64748B; font-size:13px;'>Plotly charts generated from the active dataset</span>", unsafe_allow_html=True)
-    
-    st.markdown("<br>", unsafe_allow_html=True)
+    section_header("Visual dashboard", "Charts built automatically from the active dataset. Filter it in plain English.")
 
     # ---------------------------------------------------------
     # Natural-Language Live Data Filter Search Bar Inside Tab 3
     # ---------------------------------------------------------
-    st.text_input(
-        "Filter dataset with natural language:",
-        key="nl_filter_query_input",
-        placeholder="Type natural language filter (e.g. 'show me West region', 'orders above 5000', 'female patients', 'discount > 0.1')...",
-        label_visibility="collapsed"
-    )
+    with st.container(key="nl_search"):
+        st.text_input(
+            "Filter dataset with natural language:",
+            key="nl_filter_query_input",
+            placeholder="Try 'West region', 'orders above 5000', 'female patients' or 'discount > 0.1'",
+            label_visibility="collapsed",
+            icon=":material/search:"
+        )
 
     if filter_active:
-        st.markdown(f"""
-        <div style='background:#E0F2FE; border:1.5px solid #7DD3FC; border-radius:8px; padding:10px 16px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center;'>
-            <div>
-                <b style='color:#0369A1;'>FILTER ACTIVE:</b> <span style='color:#0F172A; font-size:13px;'>{filter_result['summary']}</span>
-            </div>
-            <div>
-                <span class='badge-num'>FILTERED {filter_result['filtered_count']:,} / {filter_result['original_count']:,} ROWS ({filter_result['percentage']}%)</span>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+        html(f"""
+        <div class='ia-banner'>
+            <div><b>Filter active</b>{filter_result['summary']}</div>
+            {chip(f"<b>{filter_result['filtered_count']:,}</b> of {filter_result['original_count']:,} rows · {filter_result['percentage']}%", 'accent')}
+        </div>""")
+    else:
+        st.write("")
 
     # ---------------------------------------------------------
     # Custom Interactive Visual Explorer Sandbox (Between Query & Charts)
     # ---------------------------------------------------------
-    with st.expander("Custom Interactive Visual Explorer Sandbox", expanded=False):
+    with st.expander("Build your own chart", icon=":material/tune:", expanded=False):
         all_columns = list(display_df.columns)
         numeric_columns = col_types.get('numeric', [])
 
         sb_r1_c1, sb_r1_c2, sb_r1_c3 = st.columns(3)
         with sb_r1_c1:
-            custom_chart_type = st.selectbox("Chart Archetype", [
+            custom_chart_type = st.selectbox("Chart type", [
                 "Scatter Plot", "Bar Chart (Aggregated)", "Line Chart",
                 "Box Plot", "Violin Plot", "Histogram", "Pie / Donut Chart", "3D Scatter Plot"
             ], key="custom_chart_type")
         with sb_r1_c2:
-            custom_x = st.selectbox("X-Axis Feature", all_columns, index=0, key="custom_x")
+            custom_x = st.selectbox("X axis", all_columns, index=0, key="custom_x")
         with sb_r1_c3:
             y_options = ["None"] + all_columns
             default_y_idx = y_options.index(numeric_columns[0]) if numeric_columns and numeric_columns[0] in y_options else 0
-            custom_y = st.selectbox("Y-Axis Feature", y_options, index=default_y_idx, key="custom_y")
+            custom_y = st.selectbox("Y axis", y_options, index=default_y_idx, key="custom_y")
 
         sb_r2_c1, sb_r2_c2 = st.columns(2)
         with sb_r2_c1:
             color_options = ["None"] + list(col_types.get('categorical', [])) + list(col_types.get('numeric', []))
-            custom_color = st.selectbox("Color / Group By", color_options, index=0, key="custom_color")
+            custom_color = st.selectbox("Colour / group by", color_options, index=0, key="custom_color")
         with sb_r2_c2:
             custom_agg = st.selectbox("Aggregation", ["Mean", "Sum", "Count", "Median"], key="custom_agg")
 
         z_param = None
         if custom_chart_type == "3D Scatter Plot":
-            z_param = st.selectbox("Z-Axis Feature (3D)", numeric_columns if numeric_columns else all_columns, key="custom_z")
+            z_param = st.selectbox("Z axis (3D)", numeric_columns if numeric_columns else all_columns, key="custom_z")
 
         try:
             fig_custom = plot_custom_user_chart(display_df, custom_chart_type, custom_x, custom_y, custom_color, custom_agg, z_param)
-            st.plotly_chart(fig_custom, key="custom_sandbox_chart", width="stretch")
+            st.plotly_chart(fig_custom, key="custom_sandbox_chart", width="stretch", theme=None)
         except Exception as chart_err:
             st.warning(f"This column combination can't be drawn as a {custom_chart_type}: {chart_err}")
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    st.write("")
 
     # ---------------------------------------------------------
     # Dynamic Visual Charts Grid
     # ---------------------------------------------------------
-    col_chart1, col_chart2 = st.columns(2)
+    col_chart1, col_chart2 = st.columns(2, gap="medium")
     with col_chart1:
         if col_types['numeric']:
             fig_num = plot_numeric_distribution(display_df, col_types['numeric'][0])
-            st.plotly_chart(fig_num, key="tab3_num_dist", width="stretch")
+            st.plotly_chart(fig_num, key="tab3_num_dist", width="stretch", theme=None)
     with col_chart2:
         if col_types['categorical']:
             fig_cat = plot_categorical_counts(display_df, col_types['categorical'][0])
-            st.plotly_chart(fig_cat, key="tab3_cat_counts", width="stretch")
+            st.plotly_chart(fig_cat, key="tab3_cat_counts", width="stretch", theme=None)
 
-    col_chart3, col_chart4 = st.columns(2)
+    col_chart3, col_chart4 = st.columns(2, gap="medium")
     with col_chart3:
         if col_types['date']:
             num_target = col_types['numeric'][0] if col_types['numeric'] else None
             fig_date = plot_date_trend(display_df, col_types['date'][0], num_target)
-            st.plotly_chart(fig_date, key="tab3_date_trend", width="stretch")
+            st.plotly_chart(fig_date, key="tab3_date_trend", width="stretch", theme=None)
         elif len(col_types['numeric']) >= 2:
             fig_num2 = plot_numeric_distribution(display_df, col_types['numeric'][1])
-            st.plotly_chart(fig_num2, key="tab3_num_dist2", width="stretch")
+            st.plotly_chart(fig_num2, key="tab3_num_dist2", width="stretch", theme=None)
     with col_chart4:
         if ml_results.get('correlation') and ml_results['correlation'].get('matrix') is not None:
             fig_corr = plot_correlation_heatmap(ml_results['correlation']['matrix'])
-            st.plotly_chart(fig_corr, key="tab3_corr_heatmap", width="stretch")
+            st.plotly_chart(fig_corr, key="tab3_corr_heatmap", width="stretch", theme=None)
 
 # =========================================================
 # TAB 4: MACHINE LEARNING INSIGHTS
 # =========================================================
 with tab4:
-    sampling_tag = f" (Sampled: {ml_results.get('sample_size', 0):,} rows)" if ml_results.get('is_sampled') else ""
-    st.markdown(f"<h2 style='color:#0F172A; font-weight:800; margin-bottom:2px;'>Machine Learning & Pattern Intelligence{sampling_tag}</h2>", unsafe_allow_html=True)
-    st.markdown(f"<span style='color:#64748B; font-size:13px;'>KMeans Clustering, Anomaly Isolation, and Correlation Matrix · <b>Latency: {ml_results['execution_ms']}</b></span>", unsafe_allow_html=True)
-    
-    st.markdown("<br>", unsafe_allow_html=True)
+    sampling_chip = chip(f"Sampled <b>{ml_results.get('sample_size', 0):,}</b> rows", 'warning') if ml_results.get('is_sampled') else ""
+    section_header(
+        "Machine learning",
+        "Clustering, anomaly detection and correlations, found without labels.",
+        sampling_chip + " " + chip(f"Ran in <b>{ml_results['execution_ms']}</b>", dot=False)
+    )
 
-    m1, m2, m3, m4 = st.columns(4)
-    with m1:
-        n_num = len(col_types.get('numeric', []))
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>DIMENSIONS</div>
-            <div class='kpi-val'>{len(cleaned_df.columns)} <span style='font-size:13px; color:#64748B;'>vars</span></div>
-            <div style='font-size:11.5px; color:#64748B; margin-top:6px;'>{n_num} Continuous · {len(cleaned_df.columns)-n_num} Encoded</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with m2:
-        clust_info = ml_results.get('clustering')
-        inertia_str = clust_info['inertia'] if clust_info else "N/A"
-        sil_str = clust_info['silhouette'] if clust_info else "N/A"
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>CLUSTERING INERTIA</div>
-            <div class='kpi-val' style='color:#059669;'>{inertia_str}</div>
-            <div class='kpi-sub'>Silhouette Index: {sil_str}</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with m3:
-        out_info = ml_results.get('outliers')
-        out_cnt = out_info['count'] if out_info else 0
-        out_pct = out_info['percentage'] if out_info else 0.0
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>ANOMALIES ISOLATED</div>
-            <div class='kpi-val' style='color:#E11D48;'>{out_cnt:,} <span style='font-size:13px; color:#64748B;'>pts</span></div>
-            <div class='kpi-sub-red'>{out_pct:.2f}% Contamination Cut</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with m4:
-        exp_var_str = f"{clust_info['explained_variance']:.1f}%" if clust_info else "N/A"
-        st.markdown(f"""
-        <div class='saas-card'>
-            <div class='kpi-title'>EXPLAINED VARIANCE</div>
-            <div class='kpi-val' style='color:#7C3AED;'>{exp_var_str}</div>
-            <div style='font-size:11.5px; color:#64748B; margin-top:6px;'>PCA Dim1 + Dim2</div>
-        </div>
-        """, unsafe_allow_html=True)
+    n_num = len(col_types.get('numeric', []))
+    clust_info = ml_results.get('clustering')
+    out_info = ml_results.get('outliers')
+    out_cnt = out_info['count'] if out_info else 0
+    out_pct = out_info['percentage'] if out_info else 0.0
+    kpi_row([
+        dict(label="Columns", value=len(cleaned_df.columns),
+             note=f"{n_num} numeric · {len(cleaned_df.columns) - n_num} encoded"),
+        dict(label="Cluster inertia", value=clust_info['inertia'] if clust_info else "N/A",
+             note=f"Silhouette {clust_info['silhouette'] if clust_info else 'N/A'}"),
+        dict(label="Anomalies", value=f"{out_cnt:,}", unit="rows",
+             note=f"{out_pct:.2f}% of rows", tone="critical" if out_cnt else "good"),
+        dict(label="Explained variance", value=f"{clust_info['explained_variance']:.1f}%" if clust_info else "N/A",
+             note="First two PCA dimensions"),
+    ])
 
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    col_ml1, col_ml2 = st.columns(2)
+    st.write("")
+    col_ml1, col_ml2 = st.columns(2, gap="medium")
     with col_ml1:
         if ml_results.get('correlation') and ml_results['correlation'].get('matrix') is not None:
             fig_corr_ml = plot_correlation_heatmap(ml_results['correlation']['matrix'])
-            st.plotly_chart(fig_corr_ml, key="tab4_corr_heatmap", width="stretch")
+            st.plotly_chart(fig_corr_ml, key="tab4_corr_heatmap", width="stretch", theme=None)
 
             if ml_results['correlation'].get('top_pairs'):
-                st.markdown("<b style='color:#0F172A; font-size:13px;'>TOP FEATURE CO-MOVEMENTS:</b>", unsafe_allow_html=True)
-                for pair in ml_results['correlation']['top_pairs'][:3]:
-                    direction = "Positive" if pair['corr'] > 0 else "Negative"
-                    st.write(f"• **`{pair['col1']}` <=> `{pair['col2']}`** : `{pair['corr']:+.2f}` ({direction})")
+                pairs_html = "".join(
+                    f"<div class='ia-pair'><span><code>{pair['col1']}</code> ↔ <code>{pair['col2']}</code></span>"
+                    f"<span class='ia-pair-val'>{pair['corr']:+.2f} · {'positive' if pair['corr'] > 0 else 'negative'}</span></div>"
+                    for pair in ml_results['correlation']['top_pairs'][:3]
+                )
+                html(f"<div class='ia-card'><div class='ia-eyebrow'>Strongest correlations</div>{pairs_html}</div>")
     with col_ml2:
-        if ml_results.get('clustering') and ml_results['clustering'].get('pca_df') is not None:
-            fig_pca = plot_cluster_scatter(ml_results['clustering']['pca_df'])
-            st.plotly_chart(fig_pca, key="tab4_pca_scatter", width="stretch")
-            
-            st.markdown("<b style='color:#0F172A; font-size:13px;'>UNSUPERVISED SEGMENT PERSONAS:</b>", unsafe_allow_html=True)
-            p_cols = st.columns(2)
-            personas = ml_results['clustering']['persona_titles']
-            cluster_counts = ml_results['clustering'].get('cluster_counts', {})
+        if clust_info and clust_info.get('pca_df') is not None:
+            fig_pca = plot_cluster_scatter(clust_info['pca_df'])
+            st.plotly_chart(fig_pca, key="tab4_pca_scatter", width="stretch", theme=None)
+
+            personas = clust_info['persona_titles']
+            cluster_counts = clust_info.get('cluster_counts', {})
             cluster_total = max(sum(cluster_counts.values()), 1)
+            html("<div class='ia-eyebrow' style='margin-top:8px;'>Segments</div>")
+            p_cols = st.columns(2)
             for i, p_title in enumerate(personas[:4]):
                 c_count = cluster_counts.get(f"Cluster {i}", 0)
                 with p_cols[i % 2]:
-                    st.markdown(f"""
-                    <div style='background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px; margin-bottom:8px; box-shadow:0 1px 3px rgba(0,0,0,0.02);'>
-                        <b style='color:#0284C7; font-size:12.5px;'>Cluster {i}: {p_title}</b><br>
-                        <span style='font-size:11.5px; color:#64748B;'>{c_count:,} records ({c_count / cluster_total * 100:.1f}%)</span>
-                    </div>
-                    """, unsafe_allow_html=True)
+                    html(f"""
+                    <div class='ia-persona'>
+                        <span class='ia-dot' style='background:{SERIES[i % len(SERIES)]}'></span>
+                        <div>
+                            <div class='ia-persona-title'>Cluster {i} · {p_title}</div>
+                            <div class='ia-persona-meta'>{c_count:,} rows · {c_count / cluster_total * 100:.1f}%</div>
+                        </div>
+                    </div>""")
 
 # =========================================================
 # TAB 5: CONVERSATIONAL AI ASSISTANT
 # =========================================================
 with tab5:
-    st.markdown("<h2 style='color:#0F172A; font-weight:800; margin-bottom:2px;'>Conversational AI Assistant & Data Scientist Copilot</h2>", unsafe_allow_html=True)
-    st.markdown("<span style='color:#64748B; font-size:13px;'>RAG-grounded natural language analytics · Instant Code Generation · Dynamic Plotly Chart Synthesis</span>", unsafe_allow_html=True)
-    
-    st.markdown("<br>", unsafe_allow_html=True)
+    engine_chip = chip("Gemini", "good") if custom_gemini_key or os.environ.get("GEMINI_API_KEY") else chip("Offline engine", dot=True)
+    section_header(
+        "Assistant",
+        "Ask about your data in plain English. Get answers, charts, tables and code.",
+        engine_chip
+    )
 
     if 'chat_messages' not in st.session_state:
         st.session_state['chat_messages'] = [
             {
                 'role': 'assistant',
-                'content': f"Hello! I am your **InsightAnalyst AI Assistant**. I have analyzed **{selected_dataset_name}** ({len(cleaned_df):,} rows, {len(cleaned_df.columns)} features) and indexed its semantic knowledge vectors in our RAG memory.\n\nYou can ask me questions about metrics, accuracy, anomalies, segment breakdowns, request custom charts, or ask for production Python/SQL code!",
+                'content': f"Hi! I've analyzed **{selected_dataset_name}** ({len(cleaned_df):,} rows, {len(cleaned_df.columns)} columns) and indexed it for search.\n\nAsk me about metrics, data quality, anomalies or segments, request a chart, or ask for Python or SQL code.",
                 'chart': None,
                 'table': None,
                 'code': None
             }
         ]
 
-    # Clean Quick Prompt Chips
-    st.markdown("<span style='color:#64748B; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px;'>QUICK ANALYTICAL PROMPTS</span>", unsafe_allow_html=True)
-    qp1, qp2, qp3, qp4, qp5 = st.columns(5)
-    
+    # Quick prompt pills
     selected_quick_prompt = None
-    with qp1:
-        if st.button("Top Drivers by Revenue", width="stretch"):
-            selected_quick_prompt = "What are the top categories by revenue?"
-    with qp2:
-        if st.button("Plot Distribution", width="stretch"):
-            selected_quick_prompt = "Plot distribution of numeric features"
-    with qp3:
-        if st.button("Identify Outliers", width="stretch"):
-            selected_quick_prompt = "Explain the anomalies and outlier risks in this dataset"
-    with qp4:
-        if st.button("Strategic Advice", width="stretch"):
-            selected_quick_prompt = "Provide strategic executive recommendations for this data"
-    with qp5:
-        if st.button("Generate SQL Code", width="stretch"):
-            selected_quick_prompt = "Generate SQL query to group and aggregate top metrics"
+    quick_prompts = [
+        ("Top drivers", "What are the top categories by revenue?", ":material/trending_up:"),
+        ("Distribution", "Plot distribution of numeric features", ":material/bar_chart:"),
+        ("Outliers", "Explain the anomalies and outlier risks in this dataset", ":material/warning:"),
+        ("Strategy", "Provide strategic executive recommendations for this data", ":material/lightbulb:"),
+        ("Write SQL", "Generate SQL query to group and aggregate top metrics", ":material/code:"),
+    ]
+    with st.container(key="quick_prompts"):
+        for qp_col, (label, prompt, icon) in zip(st.columns(len(quick_prompts)), quick_prompts):
+            with qp_col:
+                if st.button(label, icon=icon, width="stretch", key=f"qp_{label}"):
+                    selected_quick_prompt = prompt
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    st.write("")
 
     # Render Conversation History
-    for msg in st.session_state['chat_messages']:
-        if msg['role'] == 'user':
-            st.markdown(f"<div class='chat-user-msg'><b>You:</b><br>{msg['content']}</div>", unsafe_allow_html=True)
-        else:
-            st.markdown(f"<div class='chat-assistant-msg'><b>InsightAnalyst AI:</b><br>{msg['content']}</div>", unsafe_allow_html=True)
+    for i, msg in enumerate(st.session_state['chat_messages']):
+        is_user = msg['role'] == 'user'
+        with st.chat_message("user" if is_user else "assistant",
+                             avatar=":material/person:" if is_user else ":material/auto_awesome:"):
+            st.markdown(msg['content'])
             if msg.get('chart') is not None:
-                st.plotly_chart(msg['chart'], width="stretch")
+                st.plotly_chart(msg['chart'], width="stretch", key=f"chat_chart_{i}", theme=None)
             if msg.get('table') is not None:
                 st.dataframe(msg['table'], width="stretch")
             if msg.get('code'):
                 st.code(msg['code'], language="python")
 
     # Chat Input Box
-    chat_input_val = st.chat_input("Ask a question about your dataset, request charts, or ask for code...")
+    chat_input_val = st.chat_input("Ask a question about your data, request a chart or ask for code...")
     prompt_to_run = selected_quick_prompt or chat_input_val
-    
+
     if prompt_to_run:
         st.session_state['chat_messages'].append({
             'role': 'user',
@@ -1208,8 +879,8 @@ with tab5:
             'table': None,
             'code': None
         })
-        
-        with st.spinner("Analyzing dataset & querying RAG vector index..."):
+
+        with st.spinner("Analyzing your data..."):
             ai_res = ai_assistant.process_message(prompt_to_run)
             st.session_state['chat_messages'].append({
                 'role': 'assistant',
@@ -1221,6 +892,6 @@ with tab5:
         st.rerun()
 
     if len(st.session_state['chat_messages']) > 1:
-        if st.button("Clear Conversation History", key="clear_chat_history_btn"):
+        if st.button("Clear conversation", key="clear_chat_history_btn", icon=":material/delete_sweep:"):
             st.session_state['chat_messages'] = [st.session_state['chat_messages'][0]]
             st.rerun()
