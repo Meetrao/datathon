@@ -8,6 +8,9 @@ from typing import Dict, Any, List, Optional
 from utils.rag_engine import DatasetRAGEngine
 from utils.query_engine import filter_dataset_by_nl
 
+# Stable (GA) Gemini model; set GEMINI_MODEL to use another one.
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+
 def _has_phrase(text: str, phrase: str) -> bool:
     """True if `phrase` occurs in `text` as whole words."""
     return bool(phrase) and re.search(r"\b" + re.escape(phrase) + r"\b", text) is not None
@@ -466,9 +469,9 @@ class AIAssistantEngine:
 
     def _try_gemini_generation(self, user_query: str, chat_history: List[Dict[str, str]]) -> Optional[Dict[str, Any]]:
         try:
-            import google.generativeai as genai
-            genai.configure(api_key=self.api_key)
-            
+            from google import genai
+            client = genai.Client(api_key=self.api_key)
+
             # Formulate RAG context
             rag_chunks_text = ""
             rag_citations = []
@@ -486,8 +489,10 @@ class AIAssistantEngine:
                 f"### DATASET SCHEMA & SAMPLE:\n{schema_summary}\n"
             )
 
-            model = genai.GenerativeModel('gemini-1.5-flash')
-            response = model.generate_content(f"{system_prompt}\n\nUser Question: {user_query}")
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=f"{system_prompt}\n\nUser Question: {user_query}",
+            )
             
             if response and response.text:
                 return {

@@ -38,7 +38,7 @@ It enables business leaders, data engineers, and analysts to transform raw, mess
 
 ### 5. 💬 Conversational AI Analyst with RAG & Gemini
 * **Conversational Interface**: Query your data with natural language to generate instant answers, data slices, and charts.
-* **Hybrid Intelligence Engine**: Works offline with a deterministic heuristic engine or connects to **Google Gemini 2.0 / 1.5** for deep multi-hop reasoning.
+* **Hybrid Intelligence Engine**: Works offline with a deterministic heuristic engine or connects to **Google Gemini** (`gemini-3.8-flash` by default, override with `GEMINI_MODEL`) for deep multi-hop reasoning.
 * **Interactive Chat Artifacts**: Dynamic generation of Plotly charts, data preview tables, and ready-to-run SQL/Python snippets right inside the chat stream.
 * **Quick-Action Prompts**: One-click shortcuts for Top Revenue Drivers, Distribution Plots, Anomaly Risk Audits, Strategic Recommendations, and SQL Generation.
 
@@ -76,7 +76,7 @@ flowchart TD
     
     subgraph AI Engine [Intelligence Layer]
         G2 --> H1[Offline Local Rule Engine]
-        G2 --> H2[Google Gemini 2.0 LLM]
+        G2 --> H2[Google Gemini LLM]
     end
 ```
 
@@ -184,7 +184,7 @@ Open [http://localhost:8501](http://localhost:8501) in your browser.
 | **Machine Learning** | Scikit-Learn (K-Means, PCA, IsolationForest, StandardScaler) |
 | **Vector Search & RAG** | Scikit-Learn TF-IDF, Cosine Similarity, FAISS-CPU |
 | **Data Visualization** | Plotly Express, Plotly Graph Objects |
-| **LLM & Generative AI**| Google Generative AI (`google-generativeai`), LangChain |
+| **LLM & Generative AI**| Google Gen AI SDK (`google-genai`), LangChain |
 
 ---
 
