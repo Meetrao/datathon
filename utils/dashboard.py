@@ -3,220 +3,193 @@ import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
 
-# Enterprise Light Theme Config
-THEME_TEMPLATE = 'plotly_white'
-COLOR_PRIMARY = '#0284C7'    # Sky Blue
-COLOR_SUCCESS = '#059669'    # Emerald
-COLOR_PURPLE = '#7C3AED'     # Violet
-COLOR_DANGER = '#E11D48'     # Rose
-COLOR_AMBER = '#D97706'      # Amber
+from utils.theme import (
+    TEMPLATE as THEME_TEMPLATE, SERIES, PRIMARY, INK, INK_2, STATUS_CRITICAL, DIVERGING, set_title
+)
 
-CLUSTER_PALETTE = ['#059669', '#0284C7', '#7C3AED', '#EA580C', '#EC4899', '#2563EB']
+CLUSTER_PALETTE = SERIES
+CLUSTER_SYMBOLS = ['circle', 'diamond', 'square', 'triangle-up', 'x', 'cross', 'star', 'hexagon']
 
 def plot_numeric_distribution(df: pd.DataFrame, col: str) -> go.Figure:
-    """Generates a parametric histogram with marginal boxplot in enterprise light mode."""
+    """Histogram of one numeric column, with a box plot above it and the mean marked."""
     fig = px.histogram(
         df,
         x=col,
         marginal='box',
-        title=f"NUMERIC PARAMETRIC ANALYSIS<br><b>{col} · Distribution Histogram</b>",
-        color_discrete_sequence=[COLOR_PRIMARY],
+        color_discrete_sequence=[PRIMARY],
         template=THEME_TEMPLATE,
         nbins=30
     )
-    
-    # Add mean line
-    mean_val = df[col].mean()
-    fig.add_vline(x=mean_val, line_dash="dash", line_color=COLOR_SUCCESS, annotation_text=f"Mean: {mean_val:.2f}", annotation_position="top right")
+    set_title(fig, f"{col} distribution", "Histogram with box plot · 30 bins")
 
-    fig.update_layout(
-        margin=dict(l=40, r=40, t=60, b=40),
-        xaxis=dict(showgrid=True, gridcolor='#F1F5F9', title=col),
-        yaxis=dict(showgrid=True, gridcolor='#F1F5F9', title="Density / Count"),
-        paper_bgcolor='#FFFFFF',
-        plot_bgcolor='#FFFFFF',
-        font=dict(family="Inter, sans-serif", size=11, color="#334155")
+    mean_val = df[col].mean()
+    fig.add_shape(
+        type="line", x0=mean_val, x1=mean_val, xref="x", y0=0, y1=1, yref="y domain",
+        line=dict(dash="dot", width=1.5, color=INK_2)
     )
+    fig.add_annotation(
+        x=mean_val, xref="x", y=1, yref="y domain", text=f"Mean {mean_val:,.2f}",
+        showarrow=False, xanchor="left", yanchor="top", xshift=4, font=dict(size=11, color=INK_2)
+    )
+    fig.update_layout(yaxis_title="Count", xaxis_title=col)
     return fig
 
 def plot_categorical_counts(df: pd.DataFrame, col: str, top_n: int = 7) -> go.Figure:
-    """Generates a Top-N Volume & Share bar chart."""
+    """Ranked bars of the most common values of one column, labelled with their share."""
     val_counts = df[col].value_counts().head(top_n).reset_index()
     val_counts.columns = [col, 'Count']
     total = len(df)
     val_counts['Share %'] = (val_counts['Count'] / total * 100).map('{:.1f}%'.format)
-    
+
     fig = px.bar(
         val_counts,
         x='Count',
         y=col,
         text='Share %',
         orientation='h',
-        title=f"CATEGORICAL CARDINALITY ANALYSIS<br><b>{col} · Top-{min(top_n, len(val_counts))} Volume & Share</b>",
-        color='Count',
-        color_continuous_scale='Blues',
+        color_discrete_sequence=[PRIMARY],
         template=THEME_TEMPLATE
     )
-    fig.update_traces(textposition='outside')
+    set_title(fig, f"Top {min(top_n, len(val_counts))} {col}", "Record count · label shows share of all rows")
+    fig.update_traces(textposition='outside', textfont=dict(size=11, color=INK_2), cliponaxis=False)
     fig.update_layout(
-        margin=dict(l=40, r=60, t=60, b=40),
-        yaxis=dict(autorange="reversed", showgrid=False),
-        xaxis=dict(showgrid=True, gridcolor='#F1F5F9'),
-        paper_bgcolor='#FFFFFF',
-        plot_bgcolor='#FFFFFF',
-        coloraxis_showscale=False,
-        font=dict(family="Inter, sans-serif", size=11, color="#334155")
+        yaxis=dict(autorange="reversed", showgrid=False, title=None),
+        xaxis=dict(showgrid=True, showline=False, title=None, range=[0, val_counts['Count'].max() * 1.18]),
+        bargap=0.35
     )
     return fig
 
 def plot_date_trend(df: pd.DataFrame, date_col: str, numeric_col: str = None) -> go.Figure:
-    """Generates a monthly gross volume & rolling trend chart."""
+    """Average of a numeric column (or row count) over time, bucketed by day, month or year."""
     temp_df = df.dropna(subset=[date_col]).copy()
     temp_df[date_col] = pd.to_datetime(temp_df[date_col])
-    
+
     date_range_days = (temp_df[date_col].max() - temp_df[date_col].min()).days
     freq = 'D' if date_range_days <= 60 else ('ME' if date_range_days <= 730 else 'YE')
-    
+    period = {'D': 'Daily', 'ME': 'Monthly', 'YE': 'Yearly'}[freq]
+
     try:
         if numeric_col and numeric_col in temp_df.columns:
             trend = temp_df.set_index(date_col).resample(freq)[numeric_col].mean().reset_index()
-            y_val = numeric_col
-            title = f"TEMPORAL DECOMPOSITION<br><b>{numeric_col} Volume & Rolling Trend ({date_col})</b>"
+            title, subtitle = f"{numeric_col} over time", f"{period} average · by {date_col}"
         else:
             trend = temp_df.set_index(date_col).resample(freq).size().reset_index(name='Volume')
-            y_val = 'Volume'
-            title = f"TEMPORAL DECOMPOSITION<br><b>Transaction Volume Trend ({date_col})</b>"
+            title, subtitle = "Records over time", f"{period} count · by {date_col}"
     except Exception:
         # Defensive fallback for legacy or non-standard date ranges
         temp_df['Date_Group'] = temp_df[date_col].dt.date
         if numeric_col and numeric_col in temp_df.columns:
             trend = temp_df.groupby('Date_Group')[numeric_col].mean().reset_index()
             trend.columns = [date_col, numeric_col]
-            y_val = numeric_col
-            title = f"TEMPORAL DECOMPOSITION<br><b>{numeric_col} Daily Average ({date_col})</b>"
+            title, subtitle = f"{numeric_col} over time", f"Daily average · by {date_col}"
         else:
             trend = temp_df.groupby('Date_Group').size().reset_index(name='Volume')
             trend.columns = [date_col, 'Volume']
-            y_val = 'Volume'
-            title = f"TEMPORAL DECOMPOSITION<br><b>Daily Transaction Volume ({date_col})</b>"
-
+            title, subtitle = "Records over time", f"Daily count · by {date_col}"
 
     fig = px.area(
         trend,
         x=date_col,
         y=trend.columns[1],
-        title=title,
-        color_discrete_sequence=['#0284C7'],
+        color_discrete_sequence=[PRIMARY],
         template=THEME_TEMPLATE
     )
-    fig.update_traces(line=dict(width=3), fillcolor='rgba(2, 132, 199, 0.1)')
-    fig.update_layout(
-        margin=dict(l=40, r=40, t=60, b=40),
-        xaxis=dict(showgrid=True, gridcolor='#F1F5F9', title="Timeline"),
-        yaxis=dict(showgrid=True, gridcolor='#F1F5F9', title=y_val),
-        paper_bgcolor='#FFFFFF',
-        plot_bgcolor='#FFFFFF',
-        font=dict(family="Inter, sans-serif", size=11, color="#334155")
-    )
+    set_title(fig, title, subtitle)
+    fig.update_traces(line=dict(width=2), fillcolor='rgba(37, 125, 224, 0.10)')
+    fig.update_layout(hovermode="x unified", xaxis_title=None, yaxis_title=trend.columns[1])
     return fig
 
 def plot_correlation_heatmap(corr_df: pd.DataFrame) -> go.Figure:
-    """Generates an annotated correlation matrix heatmap matching Screenshot 3."""
+    """Annotated Pearson correlation matrix on a red (negative) to blue (positive) scale."""
     z_vals = corr_df.values
     x_labels = list(corr_df.columns)
     y_labels = list(corr_df.index)
-    
+
     annotations = []
     for i, row in enumerate(y_labels):
         for j, col in enumerate(x_labels):
             val = z_vals[i][j]
             val_str = f"{val:+.2f}" if val != 1.0 else "1.00"
-            
-            # Color logic matching screenshot: Blue for positive, pink for negative
-            font_col = "#0369A1" if val > 0.3 else ("#BE123C" if val < -0.2 else "#475569")
-            
+            # Light text on strong fills, dark text on pale ones
+            font_col = "#FFFFFF" if abs(val) >= 0.8 else INK
             annotations.append(dict(
                 x=col, y=row,
-                text=f"<b>{val_str}</b>",
-                font=dict(color=font_col, size=11, family="JetBrains Mono, monospace"),
+                text=val_str,
+                font=dict(color=font_col, size=11, family="JetBrains Mono, ui-monospace, monospace"),
                 showarrow=False
             ))
 
     fig = go.Figure(data=go.Heatmap(
         z=z_vals, x=x_labels, y=y_labels,
-        colorscale=[[0, '#FFE4E6'], [0.5, '#F8FAFC'], [1, '#E0F2FE']],
+        colorscale=DIVERGING,
         zmin=-1, zmax=1,
-        showscale=False
+        xgap=2, ygap=2,
+        hovertemplate="%{y} × %{x}<br>r = %{z:+.2f}<extra></extra>",
+        colorbar=dict(title=dict(text="r", side="top"), thickness=10, len=0.8, tickvals=[-1, 0, 1], outlinewidth=0)
     ))
-    
     fig.update_layout(
         annotations=annotations,
-        title="MATRIX ANALYSIS<br><b>Pearson Correlation Matrix</b>",
         template=THEME_TEMPLATE,
-        margin=dict(l=60, r=40, t=60, b=60),
-        paper_bgcolor='#FFFFFF',
-        plot_bgcolor='#FFFFFF',
-        xaxis=dict(showgrid=False),
-        yaxis=dict(showgrid=False, autorange="reversed"),
-        font=dict(family="Inter, sans-serif", size=11, color="#334155")
+        xaxis=dict(showgrid=False, showline=False),
+        yaxis=dict(showgrid=False, autorange="reversed")
     )
+    set_title(fig, "Correlation matrix", "Pearson r between numeric columns")
     return fig
 
+def _cluster_order(labels) -> list:
+    """Cluster labels look like 'Cluster 2: Title'; order them by number so colours follow the cluster."""
+    def num(label):
+        try:
+            return int(str(label).split()[1].rstrip(':'))
+        except (IndexError, ValueError):
+            return 0
+    return sorted(pd.unique(labels), key=num)
+
 def plot_cluster_scatter(pca_df: pd.DataFrame) -> go.Figure:
-    """Generates a 2D PCA Cluster Scatter Plot matching Screenshot 3."""
+    """K-means clusters projected onto two PCA dimensions, with cluster centres marked."""
+    order = _cluster_order(pca_df['Cluster'])
     fig = px.scatter(
         pca_df,
         x='PCA1',
         y='PCA2',
         color='Cluster',
+        symbol='Cluster',
+        category_orders={'Cluster': order},
         hover_data=['Persona'] + [c for c in pca_df.columns if c not in ['PCA1', 'PCA2', 'Cluster', 'Persona']],
-        title="UNSUPERVISED SEGMENTS<br><b>KMeans Behavioral Clustering - 2D PCA Space</b>",
         color_discrete_sequence=CLUSTER_PALETTE,
+        symbol_sequence=CLUSTER_SYMBOLS,
         template=THEME_TEMPLATE
     )
-    
-    # Calculate Centroids
+    fig.update_traces(marker=dict(size=9, opacity=0.85, line=dict(width=1, color="#FFFFFF")))
+
     centroids = pca_df.groupby('Cluster')[['PCA1', 'PCA2']].mean().reset_index()
     fig.add_trace(go.Scatter(
         x=centroids['PCA1'],
         y=centroids['PCA2'],
         mode='markers',
-        marker=dict(size=14, color='white', line=dict(width=3, color='#0F172A'), symbol='circle'),
-        name='Centroid Nodes (o)',
+        marker=dict(size=14, color='#FFFFFF', line=dict(width=2.5, color=INK), symbol='circle'),
+        name='Cluster centre',
         hoverinfo='skip'
     ))
-
-    fig.update_traces(marker=dict(size=9, opacity=0.85))
-    fig.update_layout(
-        margin=dict(l=40, r=40, t=60, b=40),
-        xaxis=dict(showgrid=True, gridcolor='#F1F5F9', title="PCA-1 Vector"),
-        yaxis=dict(showgrid=True, gridcolor='#F1F5F9', title="PCA-2 Vector"),
-        paper_bgcolor='#FFFFFF',
-        plot_bgcolor='#FFFFFF',
-        font=dict(family="Inter, sans-serif", size=11, color="#334155")
-    )
+    set_title(fig, "Customer segments", "K-means clusters on two PCA dimensions")
+    fig.update_layout(xaxis_title="PCA 1", yaxis_title="PCA 2", xaxis_showgrid=True, legend_title_text=None)
     return fig
 
 def plot_outlier_scatter(outlier_df: pd.DataFrame, x_col: str, y_col: str) -> go.Figure:
-    """Generates an Isolation Forest Outlier highlight scatter plot."""
+    """Isolation Forest result: normal points in blue, anomalies in red."""
     fig = px.scatter(
         outlier_df,
         x=x_col,
         y=y_col,
         color='Is_Outlier',
-        color_discrete_map={'Inlier': '#0284C7', 'Isolated Anomaly': '#E11D48'},
-        title=f"UNSUPERVISED OUTLIER TELEMETRY<br><b>Isolation Forest Anomaly Detection ({x_col} vs {y_col})</b>",
+        symbol='Is_Outlier',
+        color_discrete_map={'Inlier': PRIMARY, 'Isolated Anomaly': STATUS_CRITICAL},
+        symbol_map={'Inlier': 'circle', 'Isolated Anomaly': 'x'},
         template=THEME_TEMPLATE
     )
     fig.update_traces(marker=dict(size=8, opacity=0.85))
-    fig.update_layout(
-        margin=dict(l=40, r=40, t=60, b=40),
-        xaxis=dict(showgrid=True, gridcolor='#F1F5F9', title=x_col),
-        yaxis=dict(showgrid=True, gridcolor='#F1F5F9', title=y_col),
-        paper_bgcolor='#FFFFFF',
-        plot_bgcolor='#FFFFFF',
-        font=dict(family="Inter, sans-serif", size=11, color="#334155")
-    )
+    set_title(fig, "Anomalies", f"Isolation Forest · {x_col} vs {y_col}")
+    fig.update_layout(xaxis_showgrid=True, legend_title_text=None)
     return fig
 
 def plot_custom_user_chart(df: pd.DataFrame, chart_type: str, x_col: str, y_col: str = None, color_col: str = None, agg_func: str = "Mean", z_col: str = None) -> go.Figure:
@@ -228,10 +201,11 @@ def plot_custom_user_chart(df: pd.DataFrame, chart_type: str, x_col: str, y_col:
     y_param = y_col if y_col and y_col != "None" else None
     z_param = z_col if z_col and z_col != "None" else None
 
-    title_str = f"CUSTOM EXPLORER<br><b>{chart_type}: {x_col}" + (f" vs {y_param}" if y_param else "") + (f" (Grouped by {color_param})" if color_param else "") + "</b>"
+    title_str = f"{x_col}" + (f" vs {y_param}" if y_param else "")
+    subtitle_str = chart_type + (f" · grouped by {color_param}" if color_param else "")
 
     if chart_type == "Scatter Plot":
-        fig = px.scatter(df, x=x_col, y=y_param, color=color_param, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+        fig = px.scatter(df, x=x_col, y=y_param, color=color_param, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
         fig.update_traces(marker=dict(size=8, opacity=0.85))
 
     elif chart_type == "Bar Chart (Aggregated)":
@@ -252,41 +226,33 @@ def plot_custom_user_chart(df: pd.DataFrame, chart_type: str, x_col: str, y_col:
                 agg_df = grouped.median().reset_index()
             else:
                 agg_df = grouped.mean().reset_index()
-            fig = px.bar(agg_df, x=x_col, y=y_param, color=bar_color, title=f"{title_str} ({effective_agg})", template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+            fig = px.bar(agg_df, x=x_col, y=y_param, color=bar_color, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
         else:
             val_counts = df.groupby(group_keys).size().reset_index(name='Count')
-            fig = px.bar(val_counts, x=x_col, y='Count', color=bar_color, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+            fig = px.bar(val_counts, x=x_col, y='Count', color=bar_color, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
 
     elif chart_type == "Line Chart":
-        fig = px.line(df, x=x_col, y=y_param, color=color_param, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+        fig = px.line(df, x=x_col, y=y_param, color=color_param, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
 
     elif chart_type == "Box Plot":
-        fig = px.box(df, x=x_col, y=y_param, color=color_param, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+        fig = px.box(df, x=x_col, y=y_param, color=color_param, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
 
     elif chart_type == "Violin Plot":
-        fig = px.violin(df, x=x_col, y=y_param, color=color_param, box=True, points="all", title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+        fig = px.violin(df, x=x_col, y=y_param, color=color_param, box=True, points="all", template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
 
     elif chart_type == "Histogram":
-        fig = px.histogram(df, x=x_col, y=y_param, color=color_param, marginal="rug", title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+        fig = px.histogram(df, x=x_col, y=y_param, color=color_param, marginal="rug", template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
 
     elif chart_type == "Pie / Donut Chart":
         if y_param:
-            fig = px.pie(df, names=x_col, values=y_param, color=color_param, hole=0.4, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+            fig = px.pie(df, names=x_col, values=y_param, color=color_param, hole=0.4, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
         else:
-            fig = px.pie(df, names=x_col, hole=0.4, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+            fig = px.pie(df, names=x_col, hole=0.4, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
 
     elif chart_type == "3D Scatter Plot" and z_param:
-        fig = px.scatter_3d(df, x=x_col, y=y_param, z=z_param, color=color_param, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+        fig = px.scatter_3d(df, x=x_col, y=y_param, z=z_param, color=color_param, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
     else:
-        fig = px.scatter(df, x=x_col, y=y_param, color=color_param, title=title_str, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
+        fig = px.scatter(df, x=x_col, y=y_param, color=color_param, template=THEME_TEMPLATE, color_discrete_sequence=CLUSTER_PALETTE)
 
-    fig.update_layout(
-        margin=dict(l=40, r=40, t=60, b=40),
-        xaxis=dict(showgrid=True, gridcolor='#F1F5F9'),
-        yaxis=dict(showgrid=True, gridcolor='#F1F5F9'),
-        paper_bgcolor='#FFFFFF',
-        plot_bgcolor='#FFFFFF',
-        font=dict(family="Inter, sans-serif", size=11, color="#334155")
-    )
     return fig
 
